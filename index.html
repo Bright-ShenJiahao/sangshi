@@ -240,7 +240,7 @@ function planWild(set,trees,rocks){
  MAP.reserved=new Uint8Array(MW*MH);MAP.zone=new Uint8Array(MW*MH);MAP.roadMask=new Uint8Array(MW*MH);
  MAP.regions=[{type:'forest'},{type:'grass'},{type:'rock'},{type:'forest'}];
  for(let z=0;z<MH;z++)for(let x=0;x<MW;x++){const id=(x<40?0:1)+(z<40?0:2);MAP.zone[z*MW+x]=id;set(x,z,Math.sin(x*.17)+Math.cos(z*.19)>.5?MOSS:Math.sin(z*.14-x*.11)>.8?ROCKY:GRASS);}
- MAP.spawn=[5.5,40.5];MAP.exits=[[75.5,40.5]];
+ MAP.spawn=[14.5,40.5];MAP.exits=[[67.5,40.5]];   /* 12/05 出生点和撤离点往里挪，避免一出生就看到地图外 */
  const reserve=(x,z,w,d)=>{for(const n of mapCells(x,z,w,d))MAP.reserved[n]=1;};
  const road=(x,z)=>{for(const n of mapCells(x,z,8,8)){MAP.reserved[n]=1;MAP.roadMask[n]=2;tile[n]=DIRT;solid[n]=0;}};
  const main=[],branch=[];for(let x=2;x<MW-2;x++){road(x+.5,40.5);main.push([x+.5,40.5]);}for(let z=3;z<=40;z++){road(40.5,z+.5);branch.push([40.5,z+.5]);}MAP.roads.push(main,branch);
@@ -313,6 +313,7 @@ function buildWorld(){
     g.putImageData(id,0,0);});
   groundCtx=groundTex.image.getContext('2d');
   const gm=new THREE.Mesh(new THREE.PlaneGeometry(MW,MH),LAM({map:groundTex}));gm.rotation.x=-Math.PI/2;gm.position.set(MW/2,0,MH/2);gm.receiveShadow=true;world.add(gm);
+  {const gt=imgTex('grass',true);if(gt){gt.repeat.set(120,120);}const og=new THREE.Mesh(new THREE.PlaneGeometry(MW+240,MH+240),LAM({map:gt||null,color:gt?'#8a9a7a':'#3e5a32'}));og.rotation.x=-Math.PI/2;og.position.set(MW/2,-.02,MH/2);og.receiveShadow=true;world.add(og);}   /* 12/05 地图外铺一圈草地，不再露出空白 */
   // 树
   const caster=(geo,x,y,z)=>{const m=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:false}));m.position.set(x,y,z);m.castShadow=true;world.add(m);return m;};
   const barkT=imgTex('bark',true),trunkM=LAM(barkT?{map:barkT}:{color:'#5a3a20'}),shM=new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:false});
@@ -1229,7 +1230,29 @@ addEventListener('keydown',e=>{if(/INPUT|TEXTAREA/.test(e.target?.tagName)||e.re
 const DEBUG=/[?&]debug/.test(location.search),DEBUG_STATE={god:false,peace:false};
 const fpsLabel=document.createElement('div');fpsLabel.id='fps';document.body.appendChild(fpsLabel);
 function spawn300(){if(MODE!=='wild')return;Z=[];const centre=freeNear(P.x+5,P.z,3)||[P.x,P.z];for(let i=0;i<300;i++){const a=i*2.399963,r=1+Math.sqrt(i/300)*9,p=freeNear(centre[0]+Math.cos(a)*r,centre[1]+Math.sin(a)*r,2)||freeNear(P.x,P.z,12);if(p)mkGob(i%3?'slow':'fast',...p,{st:'chase'});}say('已刷出 '+Z.length+' 只丧尸');}
-if(DEBUG){const box=document.createElement('div');box.id='dbg';box.style.cssText='position:absolute;left:10px;top:55px;z-index:22;width:190px;max-height:70vh;overflow:auto;padding:8px;background:#111720e8;border:1px solid #68634b;font-size:12px';box.innerHTML='<details open><summary>调试（` 隐藏）</summary>'+[['spawn300','刷 300 只丧尸'],['exit','传送到撤离点'],['chest','传送到物资箱'],['god','无敌 开/关'],['peace','丧尸不动 开/关'],['heal','回满生命'],['ammo','霰弹 +60'],['reveal','点亮地图'],['edge','描边 开/关'],['clear','清空丧尸']].map(([id,n])=>`<button data-debug="${id}" class="loadbtn" style="font-size:12px;margin:3px;min-height:30px">${n}</button>`).join('')+'<p>J 丧尸图鉴 · M 地图</p></details>';document.body.appendChild(box);box.onclick=e=>{const id=e.target.dataset.debug;if(!id||!P)return;if(id==='spawn300')spawn300();if(id==='exit'&&MODE==='wild'){P.x=EX.x;P.z=EX.z;camera.position.set(P.x,30,P.z+15);}if(id==='chest'&&MODE==='wild'){const c=CH.find(v=>!v.open);if(c){P.x=c.x;P.z=c.z+1;unstick(P);}}if(id==='god')DEBUG_STATE.god=!DEBUG_STATE.god;if(id==='peace')DEBUG_STATE.peace=!DEBUG_STATE.peace;if(id==='heal')P.hp=P.mhp;if(id==='ammo')addItem({id:'shells',n:60});if(id==='reveal')RUN.fog?.fill(1);if(id==='edge')EDGE=!EDGE;if(id==='clear')Z=[];};addEventListener('keydown',e=>{if(e.code==='Backquote')box.classList.toggle('hide');});}
+if(DEBUG){const box=document.createElement('div');box.id='dbg';box.style.cssText='position:absolute;left:10px;top:55px;z-index:22;width:210px;max-height:72vh;overflow:auto;padding:6px 8px;background:#111720e8;border:1px solid #68634b;font-size:12px;color:#e8dcc0';
+ const B=(id,n)=>`<button data-debug="${id}" class="loadbtn" style="font-size:12px;margin:2px;min-height:26px">${n}</button>`,row=(t,h)=>`<div style="margin-top:4px;color:#a89878">${t}</div>${h}`;
+ box.innerHTML='<div id="dbgh" style="cursor:move;user-select:none">调试 ▾（拖动移动 · 点击收起 · ` 键隐藏）</div><div id="dbgb">'+
+  row('天气',B('w:clear','晴')+B('w:mist','薄雾')+B('w:rain','下雨'))+
+  row('时段',['清晨','上午','正午','下午','傍晚','深夜'].map((n,i)=>B('t:'+i,n)).join(''))+
+  row('时间',B('time:300','跳到 5 分')+B('time:540','快结束'))+
+  row('主角',B('god','无敌 开/关')+B('heal','回满生命')+B('ammo','霰弹 +60'))+
+  row('丧尸',B('spawn300','刷 300 只')+B('hunt','召唤追猎队')+B('peace','丧尸不动 开/关')+B('killall','杀光附近')+B('clear','清空丧尸'))+
+  row('传送',B('exit','撤离点')+B('chest','最近物资箱'))+
+  row('其他',B('reveal','点亮地图')+B('edge','描边 开/关'))+'<p style="margin:4px 0 0">J 丧尸图鉴 · M 地图</p></div>';
+ document.body.appendChild(box);
+ {const h=box.querySelector('#dbgh'),bd=box.querySelector('#dbgb');let dr=null,moved=false;try{const sv=JSON.parse(localStorage.getItem('ss_dbg')||'null');if(sv){box.style.left=sv.x+'px';box.style.top=sv.y+'px';if(sv.c){bd.style.display='none';h.textContent='调试 ▸';}}}catch(e){}
+  const save=()=>{try{localStorage.setItem('ss_dbg',JSON.stringify({x:box.offsetLeft,y:box.offsetTop,c:bd.style.display==='none'}));}catch(e){}};
+  h.addEventListener('pointerdown',e=>{dr={x:e.clientX-box.offsetLeft,y:e.clientY-box.offsetTop,sx:e.clientX,sy:e.clientY};moved=false;h.setPointerCapture(e.pointerId);e.stopPropagation();});
+  h.addEventListener('pointermove',e=>{if(!dr)return;if(Math.hypot(e.clientX-dr.sx,e.clientY-dr.sy)>4)moved=true;if(moved){box.style.left=Math.max(0,Math.min(innerWidth-60,e.clientX-dr.x))+'px';box.style.top=Math.max(0,Math.min(innerHeight-24,e.clientY-dr.y))+'px';}});
+  h.addEventListener('pointerup',()=>{if(!dr)return;if(!moved){const c=bd.style.display==='none';bd.style.display=c?'':'none';h.textContent=c?'调试 ▾（拖动移动 · 点击收起 · ` 键隐藏）':'调试 ▸';}dr=null;save();});}
+ for(const ev of ['pointerdown','mousedown','touchstart'])box.addEventListener(ev,e=>e.stopPropagation());
+ box.onclick=e=>{const id=e.target.dataset.debug;if(!id||!P)return;const [k,v]=id.split(':');
+  if(k==='w')S.weather=v;if(k==='t'){S.tod0=+v;S.t=0;}if(k==='time')S.t=+v;
+  if(id==='spawn300')spawn300();if(id==='hunt')spawnHunters();if(id==='killall'){for(const z of Z)if(z.hp>0&&Math.hypot(z.x-P.x,z.z-P.z)<30)z.hp=0;}
+  if(id==='exit'&&MODE==='wild'){P.x=EX.x;P.z=EX.z;camera.position.set(P.x,30,P.z+15);}if(id==='chest'&&MODE==='wild'){let c=null,bd=1e9;for(const q of CH)if(!q.open){const d=Math.hypot(q.x-P.x,q.z-P.z);if(d<bd){bd=d;c=q;}}if(c){P.x=c.x;P.z=c.z+1;unstick(P);}}
+  if(id==='god')DEBUG_STATE.god=!DEBUG_STATE.god;if(id==='peace')DEBUG_STATE.peace=!DEBUG_STATE.peace;if(id==='heal')P.hp=P.mhp;if(id==='ammo')addItem({id:'shells',n:60});if(id==='reveal')RUN.fog?.fill(1);if(id==='edge')EDGE=!EDGE;if(id==='clear')Z=[];};
+ addEventListener('keydown',e=>{if(e.code==='Backquote')box.classList.toggle('hide');});}
 let last=0,fpsTime=0,fpsCount=0;
 function loop(t){const elapsed=Math.max(.001,(t-last)/1000||0),raw=Math.min(.05,elapsed);last=t;if(running&&!PAUSE&&!bagOpen)update(raw);if(P){mistTick(raw);cloudTick(raw);draw(raw);draw2D(raw);comboHud();}fpsCount++;fpsTime+=elapsed;if(fpsTime>.5){fpsLabel.textContent=`${Math.round(fpsCount/fpsTime)} FPS · 丧尸 ${Z.filter(z=>z.hp>0).length} · 实例绘制 ${ZBATCH?.count||0}`;fpsTime=fpsCount=0;}requestAnimationFrame(loop);}
 function comboHud(){const c=$('combo'),n=S?.combo||0;c.style.opacity=n>=3?1:0;if(n>=3)c.innerHTML='×'+n+'<small>连杀</small>';}
