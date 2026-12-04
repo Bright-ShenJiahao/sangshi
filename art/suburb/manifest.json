@@ -1,0 +1,368 @@
+{
+ "items": {
+  "ammo_pistol": [
+   104,
+   92
+  ],
+  "ammo_shells": [
+   114,
+   112
+  ],
+  "blood0": [
+   50,
+   48
+  ],
+  "blood1": [
+   92,
+   87
+  ],
+  "blood2": [
+   138,
+   129
+  ],
+  "can": [
+   88,
+   86
+  ],
+  "dust0": [
+   61,
+   48
+  ],
+  "dust1": [
+   106,
+   78
+  ],
+  "dust2": [
+   130,
+   103
+  ],
+  "flare0": [
+   88,
+   107
+  ],
+  "flare1": [
+   112,
+   138
+  ],
+  "flare2": [
+   140,
+   158
+  ],
+  "flash_pistol0": [
+   47,
+   36
+  ],
+  "flash_pistol1": [
+   78,
+   49
+  ],
+  "flash_shotgun0": [
+   125,
+   90
+  ],
+  "flash_shotgun1": [
+   155,
+   126
+  ],
+  "gun_pistol": [
+   88,
+   67
+  ],
+  "gun_shotgun": [
+   247,
+   64
+  ],
+  "icon_pistol": [
+   214,
+   157
+  ],
+  "icon_shotgun": [
+   466,
+   125
+  ],
+  "medkit": [
+   116,
+   92
+  ],
+  "pool0": [
+   61,
+   29
+  ],
+  "pool1": [
+   98,
+   50
+  ],
+  "pool2": [
+   159,
+   73
+  ],
+  "shell_pistol": [
+   47,
+   41
+  ],
+  "shell_shotgun": [
+   70,
+   54
+  ],
+  "spark0": [
+   44,
+   48
+  ],
+  "spark1": [
+   59,
+   64
+  ],
+  "spark2": [
+   94,
+   96
+  ],
+  "water": [
+   61,
+   119
+  ]
+ },
+ "trees": {
+  "bamboo": [
+   138,
+   153
+  ],
+  "bamboo_cut": [
+   86,
+   59
+  ],
+  "banana": [
+   153,
+   133
+  ],
+  "banyan_broken": [
+   122,
+   80
+  ],
+  "banyan_burnt": [
+   244,
+   179
+  ],
+  "banyan_ok": [
+   269,
+   159
+  ],
+  "banyan_split": [
+   271,
+   149
+  ],
+  "camphor_broken": [
+   108,
+   99
+  ],
+  "camphor_burnt": [
+   184,
+   199
+  ],
+  "camphor_ok": [
+   195,
+   192
+  ],
+  "camphor_split": [
+   251,
+   179
+  ],
+  "grass_tail": [
+   78,
+   66
+  ],
+  "grass_tall": [
+   83,
+   56
+  ],
+  "grass_weed": [
+   91,
+   63
+  ],
+  "leaves": [
+   90,
+   60
+  ],
+  "metaseq_broken": [
+   91,
+   99
+  ],
+  "metaseq_burnt": [
+   117,
+   213
+  ],
+  "metaseq_ok": [
+   144,
+   211
+  ],
+  "metaseq_split": [
+   214,
+   205
+  ],
+  "osman_broken": [
+   85,
+   66
+  ],
+  "osman_burnt": [
+   150,
+   140
+  ],
+  "osman_ok": [
+   153,
+   120
+  ],
+  "osman_split": [
+   190,
+   113
+  ],
+  "plane_broken": [
+   88,
+   84
+  ],
+  "plane_burnt": [
+   202,
+   193
+  ],
+  "plane_ok": [
+   232,
+   183
+  ],
+  "plane_split": [
+   272,
+   163
+  ],
+  "stump": [
+   107,
+   73
+  ],
+  "vine_bush1": [
+   108,
+   95
+  ],
+  "vine_bush2": [
+   110,
+   96
+  ]
+ },
+ "scene": {
+  "barrier": [
+   134,
+   86
+  ],
+  "bike": [
+   142,
+   88
+  ],
+  "bins": [
+   128,
+   97
+  ],
+  "busstop": [
+   235,
+   146
+  ],
+  "car": [
+   240,
+   109
+  ],
+  "car_burnt": [
+   243,
+   107
+  ],
+  "cone0": [
+   66,
+   69
+  ],
+  "cone1": [
+   65,
+   69
+  ],
+  "cone2": [
+   61,
+   72
+  ],
+  "ebike": [
+   141,
+   82
+  ],
+  "house": [
+   319,
+   271
+  ],
+  "house_broken": [
+   313,
+   274
+  ],
+  "lamp_off": [
+   100,
+   164
+  ],
+  "lamp_on": [
+   98,
+   164
+  ],
+  "loot_ammo": [
+   166,
+   107
+  ],
+  "loot_ammo_open": [
+   169,
+   141
+  ],
+  "loot_box": [
+   169,
+   126
+  ],
+  "loot_box_open": [
+   175,
+   132
+  ],
+  "loot_locker": [
+   139,
+   153
+  ],
+  "loot_locker_open": [
+   172,
+   154
+  ],
+  "loot_med": [
+   135,
+   109
+  ],
+  "loot_med_open": [
+   146,
+   137
+  ],
+  "pole": [
+   145,
+   179
+  ],
+  "police": [
+   245,
+   123
+  ],
+  "shop": [
+   346,
+   196
+  ],
+  "truck": [
+   273,
+   130
+  ],
+  "van": [
+   214,
+   122
+  ],
+  "van_loaded": [
+   230,
+   160
+  ],
+  "wall": [
+   234,
+   138
+  ],
+  "wall_broken": [
+   253,
+   133
+  ]
+ }
+}
