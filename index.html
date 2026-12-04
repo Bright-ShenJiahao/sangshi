@@ -219,7 +219,9 @@ async function loadArt(){
   TXI={};await Promise.all(['grass','dirt','gravel','moss','stone','wood','hide','bark','leaf_round','leaf_pine','leaf_bush'].map(async n=>{const im=await loadImg(`art/wild3d/tex/${n}.png`);if(im)TXI[n]=im;}));
   for(const n of ['grass','dirt','gravel','moss']){const im=TXI[n];if(!im)continue;const c=document.createElement('canvas');c.width=im.width;c.height=im.height;const g=c.getContext('2d');g.drawImage(im,0,0);TXD[n]={w:im.width,h:im.height,d:g.getImageData(0,0,im.width,im.height).data};}
   {const [pi,pj]=await Promise.all([loadImg('art/wild3d/props.png'),getJSON('art/wild3d/props.json')]);if(pi&&pj){PROP={};for(const k in pj)PROP[k]=pj[k].map(([x,y,w,h])=>({t:crop(pi,x,y,w,h),w,h}));if(pj.fire_base){const [x,y,w,h]=pj.fire_base[0],hh=Math.round(h*.52);PROP.fire_front=[{t:crop(pi,x,y+hh,w,h-hh),w,h:h-hh}];}{const [qi,qj]=await Promise.all([loadImg('art/wild3d/props2.png'),getJSON('art/wild3d/props2.json')]);if(qi&&qj)for(const k in qj)PROP[k]=qj[k].map(([x,y,w,h])=>({t:crop(qi,x,y,w,h),w,h}));}for(const t of PROP.water){t.t.wrapS=t.t.wrapT=THREE.RepeatWrapping;t.t.needsUpdate=true;}}}
-  const hv=await loadImg('art/ui2/hp_vial.png');if(hv)FXA.vial=crop(hv,0,0,hv.width,hv.height);
+  await loadSuburbArt();
+  // Remove the prepainted side barrel: held weapons and muzzle flashes are rendered separately.
+  for(const f of RIN.side.cast){const c=f.t.image,g=c.getContext('2d');g.clearRect(29,18,c.width-29,20);f.t.needsUpdate=true;}
 }
 // THREE.Sprite 的着色器取缩放长度，负缩放不会镜像，所以翻转改用镜像贴图
 function flipTex(f){if(!f.tf){const t=f.t.clone();t.wrapS=THREE.RepeatWrapping;t.repeat.x=-1;t.offset.x=1;t.needsUpdate=true;f.tf=t;}return f.tf;}
@@ -227,6 +229,49 @@ function setFrame(a,f,flip){const m=a.s.material,t=flip?flipTex(f):f.t;if(m.map!
 const shadowGeo=new THREE.CircleGeometry(.4,10);shadowGeo.rotateX(-Math.PI/2);const shadowMat=new THREE.MeshBasicMaterial({color:'#000',transparent:true,opacity:.35,depthWrite:false});
 function actor(k=1){const s=new THREE.Sprite(new THREE.SpriteMaterial({transparent:true,alphaTest:.1}));const sh=new THREE.Mesh(shadowGeo,shadowMat);sh.scale.setScalar(k*1.2);scene.add(s,sh);return {s,sh,k};}
 function dropActor(a){scene.remove(a.s,a.sh);a.s.material.dispose();}
+
+/* ===== [郊区素材] manifest 驱动加载；所有图片走 crossOrigin + 最近邻 ===== */
+const SUB={items:{},trees:{},scene:{}};
+const TREE_MIX=[['camphor',.35],['banyan',.25],['plane',.18],['metaseq',.12],['osman',.10]];
+const ROAD_LAMPS=[],ART_EFFECTS=[],CASINGS=[],BLOOD_POOLS=[];let EXIT_FLARE=null;
+async function loadSuburbArt(){const manifest=await getJSON('art/suburb/manifest.json');if(!manifest)throw new Error('郊区素材清单加载失败');
+ await Promise.all(Object.entries(manifest).flatMap(([group,entries])=>Object.entries(entries).map(async ([name,[w,h]])=>{const im=await loadImg(`art/suburb/${group}/${name}.png`);if(!im)throw new Error('素材加载失败：'+name);const t=new THREE.Texture(im);t.magFilter=t.minFilter=THREE.NearestFilter;t.generateMipmaps=false;t.colorSpace=THREE.SRGBColorSpace;t.needsUpdate=true;
+  const c=document.createElement('canvas');c.width=im.width;c.height=im.height;const g=c.getContext('2d');g.drawImage(im,0,0);const d=g.getImageData(0,0,c.width,c.height).data;let min=w,max=0;for(let y=Math.max(0,h-Math.ceil(h*.08));y<h;y++)for(let x=0;x<w;x++)if(d[(y*w+x)*4+3]>80){min=Math.min(min,x);max=Math.max(max,x);}
+  const f={t,w,h,ax:min<=max?(min+max+1)/2:w/2,ay:h,image:im};SUB[group][name]=f;if(group==='trees'&&/_(ok|burnt|split|broken)$/.test(name))PROP[name]=[f];
+ })));}
+function chooseSuburbTree(){let r=Math.random();for(const [name,p] of TREE_MIX){r-=p;if(r<=0)return name;}return 'camphor';}
+function suburbSprite(name,x,z,width,{group='scene',y=0,occ=false,anchor=.5,depthWrite=true}={}){const f=SUB[group][name],s=new THREE.Sprite(new THREE.SpriteMaterial({map:f.t,transparent:true,alphaTest:.1,depthWrite}));s.center.set(anchor,0);s.scale.set(width,width*f.h/f.w,1);s.position.set(x,y,z);world.add(s);if(occ)OCC.push({s,x,z,w:width,h:s.scale.y,o:1});return s;}
+function plantDecor(x,z){const name=PICK(['bamboo','bamboo_cut','banana','grass_tall','grass_tail','grass_weed','vine_bush1','vine_bush2','stump','leaves']),height={bamboo:5.4,bamboo_cut:.7,banana:3.9,grass_tall:1.2,grass_tail:1.1,grass_weed:.9,vine_bush1:1.65,vine_bush2:1.7,stump:.9,leaves:.35}[name],f=SUB.trees[name];return suburbSprite(name,x,z,height*f.w/f.h,{group:'trees',occ:height>1.5,anchor:f.ax/f.w});}
+function resetSuburbEffects(){for(const q of [...ART_EFFECTS,...CASINGS,...BLOOD_POOLS]){scene.remove(q.s);q.s.material.dispose();if(q.s.isMesh)q.s.geometry.dispose();}ART_EFFECTS.length=CASINGS.length=BLOOD_POOLS.length=0;ROAD_LAMPS.length=0;EXIT_FLARE=null;}
+function spriteEffect(kind,x,z,size=1,duration=.27){const frames=[0,1,2].map(i=>SUB.items[kind+i]);const unit=size/Math.max(...frames.map(f=>f.w));const s=new THREE.Sprite(new THREE.SpriteMaterial({map:frames[0].t,transparent:true,alphaTest:.1,depthWrite:false}));s.position.set(x,kind==='dust'?.1:1,z);s.center.set(.5,kind==='dust'?0:.5);scene.add(s);ART_EFFECTS.push({s,frames,unit,t:0,duration});}
+function bloodPool(x,z){const f=SUB.items['pool'+RI(0,2)],width=R(.9,1.6),s=new THREE.Mesh(new THREE.PlaneGeometry(width,width*f.h/f.w),new THREE.MeshBasicMaterial({map:f.t,transparent:true,alphaTest:.1,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1}));s.rotation.x=-Math.PI/2;s.rotation.z=R(0,Math.PI*2);s.position.set(x,.035,z);scene.add(s);BLOOD_POOLS.push({s,t:0});if(BLOOD_POOLS.length>80){const old=BLOOD_POOLS.shift();scene.remove(old.s);old.s.geometry.dispose();old.s.material.dispose();}}
+function ejectShell(hand){const f=SUB.items[hand?'shell_shotgun':'shell_pistol'],s=new THREE.Sprite(new THREE.SpriteMaterial({map:f.t,transparent:true,alphaTest:.1,depthWrite:false}));s.scale.set(.2,.2*f.h/f.w,1);scene.add(s);const a=P.shotAim-Math.PI/2;CASINGS.push({s,x:P.x,z:P.z,h:1,vx:Math.cos(a)*R(1.2,2),vz:Math.sin(a)*R(1.2,2),vy:R(1.8,3),t:0,rot:R(0,6)});}
+function tickSuburbEffects(dt){for(const q of ART_EFFECTS){q.t+=dt;const f=q.frames[Math.min(2,q.t/q.duration*3|0)];q.s.material.map=f.t;q.s.scale.set(f.w*q.unit,f.h*q.unit,1);if(q.t>=q.duration){scene.remove(q.s);q.s.material.dispose();}}for(let i=ART_EFFECTS.length-1;i>=0;i--)if(ART_EFFECTS[i].t>=ART_EFFECTS[i].duration)ART_EFFECTS.splice(i,1);
+ for(const q of CASINGS){q.t+=dt;if(q.h>0||q.vy>0){q.x+=q.vx*dt;q.z+=q.vz*dt;q.h+=q.vy*dt;q.vy-=12*dt;q.rot+=dt*12;if(q.h<=0){q.h=0;q.vy=0;q.vx=q.vz=0;}}q.s.material.rotation=q.rot;q.s.position.set(q.x,.045+q.h,q.z);if(q.t>8){scene.remove(q.s);q.s.material.dispose();}}for(let i=CASINGS.length-1;i>=0;i--)if(CASINGS[i].t>8)CASINGS.splice(i,1);
+ for(const q of BLOOD_POOLS){q.t+=dt;if(q.t>180){scene.remove(q.s);q.s.geometry.dispose();q.s.material.dispose();}}for(let i=BLOOD_POOLS.length-1;i>=0;i--)if(BLOOD_POOLS[i].t>180)BLOOD_POOLS.splice(i,1);
+}
+function placeVan(name,x,z,width=4.2){const s=suburbSprite(name,x,z,width,{occ:true});mapBlock(x,z-.45,3.8,1.6);return s;}
+function drawRoadLights(){const night=MODE==='wild'&&isNight();for(const l of ROAD_LAMPS){l.s.material.map=SUB.scene[night?'lamp_on':'lamp_off'].t;l.halo.visible=night;}}
+const gunSprite=new THREE.Sprite(new THREE.SpriteMaterial({transparent:true,alphaTest:.1,depthWrite:false}));gunSprite.renderOrder=3;scene.add(gunSprite);
+const gunV0=new THREE.Vector3(),gunV1=new THREE.Vector3(),gunRight=new THREE.Vector3(),gunUp=new THREE.Vector3(),gunTip=new THREE.Vector3();
+function verticalFlip(f){if(!f.tv){f.tv=f.t.clone();f.tv.wrapT=THREE.RepeatWrapping;f.tv.repeat.y=-1;f.tv.offset.y=1;f.tv.needsUpdate=true;}return f.tv;}
+function drawHeldGun(direction){const hand=P.activeGun,name=hand?'shotgun':'pistol',f=SUB.items['gun_'+name];gunSprite.visible=P.hp>0&&P.dt<=0;muzzle.visible=gunSprite.visible&&P.castT>0;if(!gunSprite.visible)return;
+ const a=P.castT>0?P.shotAim:P.aim,width=(hand?40:22)*1.75/58,left=Math.cos(a)<0,origin=P.a.s.position;
+ gunV0.set(P.x,.95,P.z).project(camera);gunV1.set(P.x+Math.cos(a),.95,P.z+Math.sin(a)).project(camera);const rotation=Math.atan2(gunV1.y-gunV0.y,(gunV1.x-gunV0.x)*camera.aspect);
+ gunSprite.material.map=left?verticalFlip(f):f.t;gunSprite.material.rotation=rotation;gunSprite.center.set(.22,left?.7:.3);gunSprite.scale.set(width,width*f.h/f.w,1);gunSprite.position.set(origin.x,.92,origin.z);gunSprite.position.x+=Math.cos(a)*.1;
+ gunRight.set(1,0,0).applyQuaternion(camera.quaternion);gunUp.set(0,1,0).applyQuaternion(camera.quaternion);gunTip.copy(gunSprite.position).addScaledVector(gunRight,Math.cos(rotation)*width*.76).addScaledVector(gunUp,Math.sin(rotation)*width*.76);
+ if(direction==='back')gunTip.set(origin.x,1.82,origin.z-.5);
+ if(muzzle.visible){const frame=P.castT>.1?0:1,fl=SUB.items['flash_'+name+frame],max=SUB.items['flash_'+name+'1'].w,u=(hand?.85:.45)/max;muzzle.material.map=left?verticalFlip(fl):fl.t;muzzle.material.rotation=rotation;muzzle.center.set(0,.5);muzzle.scale.set(fl.w*u,fl.h*u,1);muzzle.position.copy(gunTip);}
+}
+const CITY_REGIONS=[{id:'suburb',name:'郊区',danger:'低 · Ⅰ',loot:'生活物资、食品饮水、医药与民用弹药',open:true},{id:'commercial',name:'商业街',danger:'中 · Ⅱ',loot:'食品、工具、贵重物资',open:false},{id:'hospital',name:'医院',danger:'高 · Ⅲ',loot:'急救包、医疗物资',open:false},{id:'industry',name:'工业区',danger:'高 · Ⅳ',loot:'零件、燃料、工业物资',open:false},{id:'military',name:'军事管制区',danger:'极高 · Ⅴ',loot:'军用弹药、装备、稀有补给',open:false}];
+let selectedRegion=null;
+function renderCityMap(){const chosen=CITY_REGIONS.find(r=>r.id===selectedRegion);$('stnT').textContent='南港市地图';$('depart').textContent='出发';$('depart').disabled=!chosen?.open;$('stnD').textContent=chosen?`已选择：${chosen.name} · ${TIMEWEATHER.weather[departure.weather].name} · ${TIMEWEATHER.periods[departure.tod0].name}出发`:'选择你要前往的区域';
+ $('ups').innerHTML='<div class="city-regions">'+CITY_REGIONS.map(r=>`<button class="city-region ${selectedRegion===r.id?'selected':''}" data-region="${r.id}" ${r.open?'':'disabled'}><b>${r.open?'':'🔒 '}${r.name}</b><span>危险等级：${r.danger}</span><small>可搜集：${r.loot}</small>${r.open?'':'<em>暂未开放</em>'}</button>`).join('')+'</div><div class="up" style="width:90%">装备：手枪 / 霰弹枪；基础补给：霰弹 18、急救包 2。<br>仓库可携带补给：'+(META.stash.map((it,i)=>`<button class="loadbtn" data-take="${i}">${ITEM_NAMES[it.id]} ×${it.n}</button>`).join('')||'暂无')+(departureItems.length?'<br>已携带：'+departureItems.map(it=>ITEM_NAMES[it.id]+' ×'+it.n).join('、'):'')+'</div>';
+ for(const b of $('ups').querySelectorAll('[data-region]'))b.onclick=()=>{selectedRegion=b.dataset.region;renderCityMap();};for(const b of $('ups').querySelectorAll('[data-take]'))b.onclick=()=>{departureItems.push(META.stash.splice(+b.dataset.take,1)[0]);saveMeta();renderCityMap();};
+}
+const cityStyle=document.createElement('style');cityStyle.textContent='.city-regions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%}.city-region{display:flex;flex-direction:column;gap:5px;text-align:left;font:inherit;color:#e8dbc4;background:#252d2c;border:2px solid #5e6757;padding:10px;cursor:pointer}.city-region b{font-weight:normal;color:#efce87;font-size:18px}.city-region span,.city-region small,.city-region em{font-size:12px;line-height:1.5;font-style:normal}.city-region:disabled{opacity:.55;cursor:default}.city-region.selected{border-color:#e9be66;background:#354139}#spl .weapon-card{display:flex;align-items:center;gap:5px;background:#141a20dd;border:1px solid #706b56;padding:4px 8px;font-size:12px;min-width:110px}#spl .weapon-card.active{border-color:#d7b563}#spl img{width:56px;height:28px;object-fit:contain;image-rendering:pixelated}#depart:disabled{opacity:.4;cursor:default}';document.head.appendChild(cityStyle);
+function drawAmmoIcons(){const key=P.activeGun+':'+P.guns.map(g=>g.ammo).join(',');if($('spl').dataset.state===key)return;$('spl').dataset.state=key;$('spl').innerHTML=P.guns.map((g,i)=>`<div class="weapon-card ${P.activeGun===i?'active':''}"><img crossorigin="anonymous" src="art/suburb/items/icon_${g.id}.png" alt="${g.name}"><span>${i?'右键':'左键'}<br>${g.ammo}/${g.capacity}</span></div>`).join('');}
+/* ===== [郊区素材] 结束 ===== */
 
 /* ===== [郊区地图] 80×80，原地面贴图、树木生成与像素场景 ===== */
 const MAP={sites:[],regions:[],walls:[],decor:[],roads:[],roadMask:null,zone:null,reserved:null,hard:null,exits:[],spawn:[5.5,40.5],fort:null,buildings:[],cars:[]};
@@ -244,18 +289,18 @@ function planWild(set,trees,rocks){
  const reserve=(x,z,w,d)=>{for(const n of mapCells(x,z,w,d))MAP.reserved[n]=1;};
  const road=(x,z)=>{for(const n of mapCells(x,z,8,8)){MAP.reserved[n]=1;MAP.roadMask[n]=2;tile[n]=DIRT;solid[n]=0;}};
  const main=[],branch=[];for(let x=2;x<MW-2;x++){road(x+.5,40.5);main.push([x+.5,40.5]);}for(let z=3;z<=40;z++){road(40.5,z+.5);branch.push([40.5,z+.5]);}MAP.roads.push(main,branch);
- for(const [i,x,z] of [[0,22.5,25.5],[1,57.5,25.5],[2,23.5,57.5],[3,57.5,57.5]]){
+ for(const [i,x,z] of [[0,22.5,30.5],[1,57.5,30.5],[2,23.5,51.5],[3,57.5,51.5]]){
   const h={kind:'house',x,z,rot:0,r:7,campId:camps.length,enterable:i<2,roof:null};MAP.buildings.push(h);MAP.sites.push(h);camps.push([x-.5,z-.5]);reserve(x,z,14,13);
-  for(const [dx,dz,w,d] of [[0,-3,8,1],[-4,0,1,6],[4,0,1,6],[-2.8,3,2.5,1],[2.8,3,2.5,1]]){
+  for(const [dx,dz,w,d] of [[0,-2.5,6.8,.7],[-3.4,0,.7,5],[3.4,0,.7,5],[-2.3,2.5,2.2,.7],[2.3,2.5,2.2,.7]]){
    const cells=mapBlock(x+dx,z+dz,w,d);MAP.walls.push({x:x+dx,z:z+dz,w,d,cells,hp:5,broken:false,s:null,house:h});
   }
-  if(!h.enterable)mapBlock(x,z,7,5);
+  if(!h.enterable)mapBlock(x,z,6,4.5);
   else {h.furniture=[{x:x-2,z:z-1,w:1.8,d:1},{x:x+2,z:z-1,w:1,d:1}];for(const q of h.furniture)mapBlock(q.x,q.z,q.w,q.d);}
   const path=[];for(let zz=Math.min(z+4,40);zz<=Math.max(z+4,40);zz++){path.push([x,zz]);for(const n of mapCells(x,zz,2,2))if(!solid[n]){MAP.reserved[n]=1;MAP.roadMask[n]=1;tile[n]=DIRT;}}
   MAP.roads.push(path);
  }
  const cross={kind:'junction',x:40.5,z:43.5,rot:0,r:5,campId:camps.length};MAP.sites.push(cross);camps.push([40,43]);
- for(const [x,z,vertical] of [[14.5,39,0],[31.5,42,0],[51,39,0],[67,42,0],[42,14.5,1]]){const c={x,z,vertical};c.cells=mapBlock(x,z,vertical?1.7:3.7,vertical?3.7:1.7);MAP.cars.push(c);reserve(x,z,5,5);}
+ for(const [x,z,vertical] of [[14.5,39,0],[31.5,42,0],[51,39,0],[67,42,0],[42,14.5,1]]){const c={x,z,vertical};c.cells=mapBlock(x,z,3.7,1.7);MAP.cars.push(c);reserve(x,z,5,5);}
  // Yard fences and roadside barricades remain destructible and update the shared collision field.
  for(const [x,z,w,d] of [[18,32,5,1],[62,32,5,1],[17,52,1,5],[62,52,1,5],[34,38,2,1]])MAP.walls.push({x,z,w,d,cells:mapBlock(x,z,w,d),hp:3,broken:false,s:null,fence:true});
  for(const p of [MAP.spawn,...MAP.exits])reserve(...p,7,7);
@@ -268,21 +313,27 @@ function renderSites(){
  const g=groundCtx,k=GT;g.fillStyle='#77644d';g.fillRect(2*k,36.5*k,76*k,8*k);g.fillRect(36.5*k,3*k,8*k,37.5*k);
  g.fillStyle='#363941';g.fillRect(2*k,38*k,76*k,5*k);g.fillRect(38*k,3*k,5*k,37.5*k);
  g.fillStyle='#aaa261';for(let x=3;x<78;x+=4)g.fillRect(x*k,40.35*k,2*k,.2*k);for(let z=4;z<38;z+=4)g.fillRect(40.35*k,z*k,.2*k,2*k);groundTex.needsUpdate=true;
- for(const w of MAP.walls)w.s=suburbBox(w.x,w.fence?.6:1.35,w.z,w.w,w.fence?1.2:2.7,w.d,w.fence?'#78634b':'#b2aa8b');
+ // House collision segments remain; the facade and rooftop use the same sprite scale.
+ for(const w of MAP.walls){if(w.house)continue;w.s=suburbSprite('wall',w.x,w.z,Math.max(2,w.w));}
  for(const [i,h] of MAP.buildings.entries()){
-  const floor=new THREE.Mesh(new THREE.PlaneGeometry(7,5),LAM({map:imgTex('wood',true),color:'#9e8c76'}));floor.rotation.x=-Math.PI/2;floor.position.set(h.x,.045,h.z);world.add(floor);
+  const name=['house','house_broken','shop','house'][i],f=SUB.scene[name],width=6.8,u=width/f.w;
+  h.art=name;h.width=width;const floor=new THREE.Mesh(new THREE.PlaneGeometry(6,4.5),LAM({map:imgTex('wood',true),color:'#9e8c76'}));floor.rotation.x=-Math.PI/2;floor.position.set(h.x,.045,h.z);world.add(floor);
   for(const q of h.furniture||[])suburbBox(q.x,.5,q.z,q.w,1,q.d,'#72543b');
-  const t=tex(128,80,(g)=>{g.clearRect(0,0,128,80);g.fillStyle='#16141a';g.beginPath();g.moveTo(0,30);g.lineTo(64,0);g.lineTo(128,30);g.lineTo(120,80);g.lineTo(8,80);g.closePath();g.fill();g.fillStyle=i%2?'#55575d':'#784f44';g.beginPath();g.moveTo(4,31);g.lineTo(64,4);g.lineTo(124,31);g.lineTo(117,76);g.lineTo(11,76);g.closePath();g.fill();g.strokeStyle='#383637';g.lineWidth=2;for(let y=34;y<76;y+=10){g.beginPath();g.moveTo(10,y);g.lineTo(118,y);g.stroke();}g.strokeStyle='#9e7c65';g.beginPath();g.moveTo(64,4);g.lineTo(120,32);g.stroke();});
-  h.roof=new THREE.Sprite(new THREE.SpriteMaterial({map:t,transparent:true,alphaTest:.1}));h.roof.center.set(.5,.35);h.roof.scale.set(10,6.25,1);h.roof.position.set(h.x,2.7,h.z);world.add(h.roof);
+  const split=Math.round(f.h*.35),bottom=f.h-split;
+  h.facade=new THREE.Sprite(new THREE.SpriteMaterial({map:crop(f.image,0,split,f.w,bottom),transparent:true,alphaTest:.1}));h.facade.center.set(.5,0);h.facade.scale.set(width,bottom*u,1);h.facade.position.set(h.x,0,h.z+2.7);world.add(h.facade);
+  h.roof=new THREE.Sprite(new THREE.SpriteMaterial({map:crop(f.image,0,0,f.w,split),transparent:true,alphaTest:.1}));h.roof.center.set(.5,-bottom/split);h.roof.scale.set(width,split*u,1);h.roof.position.copy(h.facade.position);world.add(h.roof);
  }
- for(const [i,c] of MAP.cars.entries()){
-  const v=c.vertical,w=v?1.6:3.5,d=v?3.5:1.6;
-  suburbBox(c.x,.5,c.z,w,.75,d,['#747e70','#8d514d','#6b7687'][i%3]);suburbBox(c.x,1,c.z,w*.6,.65,d*.65,'#404c54');
-  for(const a of [-1,1])for(const b of [-1,1])suburbBox(c.x+a*w*.34,.23,c.z+b*d*.48,.45,.45,.35,'#222328');
- }
- for(const [x,z] of [[34,43.8],[36,43.8],[45,36.5],[47,36.5],[68,36.5]]){const cone=new THREE.Mesh(new THREE.ConeGeometry(.24,.65,4),LAM({color:'#dd8045'}));cone.position.set(x,.34,z);world.add(cone);suburbBox(x,.06,z,.65,.12,.65,'#333439');}
+ for(const [i,c] of MAP.cars.entries()){c.art=['car','car_burnt','truck','police','car_burnt'][i];c.s=suburbSprite(c.art,c.x,c.z,4,{occ:true});}
+ const roadObjects=[['pole',28,35.5,2.7],['pole',61,45.8,2.7],['bins',26,35.8,1.65],['bike',32,45.8,2],['ebike',48,35.8,2],['busstop',52,45.8,4.4],['barrier',35,37,2.6],['cone0',33,44.6,.6],['cone1',34,44.6,.6],['cone2',35,44.6,.6],['bins',64,35.8,1.6]];
+ for(const [name,x,z,width] of roadObjects){const s=suburbSprite(name,x,z,width,{occ:name==='pole'||name==='busstop'});if(['barrier','bins','busstop'].includes(name))mapBlock(x,z-.2,name==='busstop'?3.5:width,.65);MAP.decor.push({name,x,z,s});}
+ for(const [x,z] of [[18,35.7],[37,45.5],[47,35.7],[63,45.5],[36.5,18]]){const s=suburbSprite('lamp_off',x,z,2.1,{occ:true}),halo=new THREE.Sprite(new THREE.SpriteMaterial({map:HALO,color:'#ffc879',transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:.4}));halo.scale.set(2.4,2.4,1);halo.position.set(x+.45,3,z);halo.visible=false;world.add(halo);ROAD_LAMPS.push({s,halo});mapBlock(x-.5,z,.5,.5);}
+ placeVan('van',MAP.spawn[0]-2,MAP.spawn[1]+3.8);
+ placeVan('van_loaded',EX.x,EX.z-3,4.3);
+ EXIT_FLARE=suburbSprite('flare0',EX.x-2,EX.z,1.1,{group:'items'});EXIT_FLARE.userData.base=.012;
+ MAP.hard=solid.slice();
 }
-function breakMapWalls(x,z,r,o={}){let changed=false;for(const w of MAP.walls){if(w.broken||Math.abs(w.x-x)>w.w/2+r||Math.abs(w.z-z)>w.d/2+r)continue;if(w.lastShot===o.castId)continue;w.lastShot=o.castId;w.hp-=o.wallDamage||1;if(w.hp<=0){w.broken=true;w.s.visible=false;for(const n of w.cells)solid[n]=MAP.hard[n]=0;treeDust(w.x,w.z);changed=true;}}if(changed)flowT=0;}
+
+function breakMapWalls(x,z,r,o={}){let changed=false;for(const w of MAP.walls){if(w.broken||Math.abs(w.x-x)>w.w/2+r||Math.abs(w.z-z)>w.d/2+r)continue;if(w.lastShot===o.castId)continue;w.lastShot=o.castId;w.hp-=o.wallDamage||1;if(w.hp<=0){w.broken=true;if(w.s){w.s.material.map=SUB.scene.wall_broken.t;w.s.scale.y=w.s.scale.x*SUB.scene.wall_broken.h/SUB.scene.wall_broken.w;}for(const n of w.cells)solid[n]=MAP.hard[n]=0;treeDust(w.x,w.z);changed=true;}}if(changed)flowT=0;}
 function wallTilt(){}
 function setWallTex(){}
 /* ===== [郊区地图] 结束 ===== */
@@ -321,12 +372,14 @@ function buildWorld(){
   // 整棵树贴片（树干+树冠一张图），原 3D 几何体只投影子
   const treeSpr=(n,X,Z,h,tint)=>{const fr=PROP[n][0],w=h*fr.w/fr.h;const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:fr.t,alphaTest:.1,transparent:true,color:tint}));sp.center.set(.5,0);sp.scale.set(w,h,1);sp.position.set(X,0,Z);world.add(sp);if(h>1.5||MODE==='camp')OCC.push({s:sp,x:X,z:Z,w,h,o:1,soft:MODE==='camp'&&h<1.5});return sp;};
   for(const [x,y,pine] of trees){const X=x+.5,Z=y+.5,tn=PICK(['#b8c4d0','#a8b8c8','#c0ccd4']);
+    if(MODE==='wild'){const species=chooseSuburbTree(),f=SUB.trees[species+'_ok'],h=species==='osman'?R(4.1,4.6):R(7,8.75),sp=treeSpr(species+'_ok',X,Z,h,'#ffffff');sp.center.set(f.ax/f.w,0);WILD_TREES.push({x:X,z:Z,s:sp,species,h,k:h/f.h,state:'ok',hits:0,angle:0,t:1,tint:'#ffffff',casts:new Set(),suburb:true});continue;}
     if(PROP){let n,h;if(pine){n=Math.random()<.6?'pine_t':'pine_s';h=n==='pine_t'?R(4.6,5.6):R(3.4,4);}else{const r=Math.random();n=r<.08?'tree_autumn':r<.45?'tree_l':r<.8?'tree_m':'tree_s';h={tree_l:R(4.4,5.2),tree_m:R(3.6,4.2),tree_s:R(2.4,2.9),tree_autumn:R(4,4.6)}[n];}
       const species={tree_l:'oak',tree_m:'oak',tree_autumn:'autumn',pine_t:'pine',pine_s:'spruce'}[n];if(MODE==='wild'&&species){const sp=treeSpr(species+'_ok',X,Z,h,tn);WILD_TREES.push({x:X,z:Z,s:sp,species,h,k:h/PROP[species+'_ok'][0].h,state:'ok',hits:0,angle:0,t:1,tint:tn,casts:new Set()});}else{treeSpr(n,X,Z,h,tn);caster(new THREE.CylinderGeometry(.15,.2,h*.35,5),X,h*.17,Z);caster(pine?new THREE.ConeGeometry(h*.25,h*.7,7):new THREE.IcosahedronGeometry(h*.24,0),X,pine?h*.55:h*.62,Z);}continue;}
     if(pine){const t=new THREE.Mesh(new THREE.CylinderGeometry(.12,.16,.8,5),trunkM);t.position.set(X,.4,Z);t.castShadow=true;world.add(t);const hh=R(2.4,3.6);for(let k=0;k<3;k++){const c=new THREE.Mesh(new THREE.ConeGeometry(1.15-k*.3,hh*.45,7),shM);c.position.set(X,.8+k*hh*.24+hh*.2,Z);c.castShadow=true;world.add(c);}leafSpr('leaf_pine',X,.5,Z,hh*.95,tn);continue;}
     const t=new THREE.Mesh(new THREE.CylinderGeometry(.15,.2,1.3,5),trunkM);t.position.set(X,.65,Z);t.castShadow=true;world.add(t);const rr=R(1,1.35),l=new THREE.Mesh(new THREE.IcosahedronGeometry(rr,0),shM);l.position.set(X,1.95,Z);l.castShadow=true;world.add(l);leafSpr('leaf_round',X,1.0,Z,rr*2.4,tn);}
   // 灌木、树桩、倒木（装饰，不挡路）；遗迹旁的枯树
   for(let i=0;i<(MODE==='camp'?14:200);i++){const x=RI(2,MW-3),y=RI(2,MH-3);if(MODE==='wild'&&(MAP.roadMask[y*MW+x]||MAP.reserved[y*MW+x]))continue;if(solid[y*MW+x]||!(tile[y*MW+x]===GRASS||tile[y*MW+x]===MOSS))continue;const X=x+R(.2,.8),Z=y+R(.2,.8);
+    if(MODE==='wild'){plantDecor(X,Z);continue;}
     if(!PROP){leafSpr('leaf_bush',X,0,Z,R(.9,1.3),'#b0bccc');continue;}const r=Math.random(),n=r<.7?'bush':r<.85?'stump':'log';treeSpr(n,X,Z,{bush:R(.8,1.1),stump:.7,log:.75}[n],'#b0bccc');}
   if(MODE!=='wild'&&PROP)for(const [cx,cy] of ruins)for(let k=0;k<2;k++){const x=cx+RI(-7,7),y=cy+RI(-7,7);if(x>1&&y>1&&x<MW-2&&y<MH-2&&!solid[y*MW+x]&&tile[y*MW+x]!==WATER){solid[y*MW+x]=1;treeSpr('tree_dead',x+.5,y+.5,R(3.6,4.4),'#b8c0cc');caster(new THREE.CylinderGeometry(.2,.3,3,5),x+.5,1.5,y+.5);}}
   // 岩石、石柱、残墙、营地：有像素素材就用贴片，原几何体只投影子
@@ -349,14 +402,14 @@ function buildWorld(){
     for(const t of PROP.water)t.t.repeat.set(MW/4,MH/4);
     WATERM=new THREE.MeshLambertMaterial({map:PROP.water[0].t,alphaMap:am,transparent:true,depthWrite:false});const wm=new THREE.Mesh(new THREE.PlaneGeometry(MW,MH),WATERM);wm.rotation.x=-Math.PI/2;wm.position.set(MW/2,.02,MH/2);wm.receiveShadow=true;world.add(wm);
     for(let y=2;y<MH-2;y++)for(let x=2;x<MW-2;x++){const t=tile[y*MW+x];
-      if(t===ROCKY&&!solid[y*MW+x]&&(MODE!=='wild'||!MAP.reserved[y*MW+x]&&!MAP.roadMask[y*MW+x])&&Math.random()<.08)SP2(PICK(['reeds','reeds','wrock']),x+R(.2,.8),y+R(.2,.8),R(.8,1.2),{noOcc:1});
+      if(t===ROCKY&&!solid[y*MW+x]&&(MODE!=='wild'||!MAP.reserved[y*MW+x]&&!MAP.roadMask[y*MW+x])&&Math.random()<.08){if(MODE==='wild')plantDecor(x+R(.2,.8),y+R(.2,.8));else SP2(PICK(['reeds','reeds','wrock']),x+R(.2,.8),y+R(.2,.8),R(.8,1.2),{noOcc:1});}
       else if(t===WATER&&Math.random()<.07)SP2('lily',x+.5,y+.5,.55,{noOcc:1});
-      else if(t===MOSS&&!solid[y*MW+x]&&Math.random()<.025)SP2('mush',x+R(.2,.8),y+R(.2,.8),.55,{noOcc:1});}}
+      else if(t===MOSS&&!solid[y*MW+x]&&Math.random()<.025){if(MODE==='wild')plantDecor(x+R(.2,.8),y+R(.2,.8));else SP2('mush',x+R(.2,.8),y+R(.2,.8),.55,{noOcc:1});}}}
   CH.length=0;
   if(MODE==='wild'){[EX.x,EX.z]=MAP.exits[0];}
   const beam=new THREE.Mesh(new THREE.CylinderGeometry(1.6,1.6,14,16,1,true),new THREE.MeshBasicMaterial({color:'#50c0ff',transparent:true,opacity:.28,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide}));beam.position.set(EX.x,7,EX.z);world.add(beam);
-  const ringM=new THREE.Mesh(new THREE.RingGeometry(1.5,1.8,24),new THREE.MeshBasicMaterial({color:'#80d8ff',transparent:true,opacity:.8,side:THREE.DoubleSide}));ringM.rotation.x=-Math.PI/2;ringM.position.set(EX.x,.04,EX.z);EX.beam=beam;PORTAL=null;if(PROP){PORTAL=new THREE.Mesh(new THREE.PlaneGeometry(4,4),new THREE.MeshBasicMaterial({map:PROP.portal[0].t,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));PORTAL.rotation.x=-Math.PI/2;PORTAL.position.set(EX.x,.05,EX.z);world.add(PORTAL);}else world.add(ringM);
-  if(MODE==='camp'){beam.visible=false;EX.x=EX.z=-99;if(PORTAL)PORTAL.position.set(CAMP_PORTAL[0],.05,CAMP_PORTAL[1]);buildStations(SP2);}
+  const ringM=new THREE.Mesh(new THREE.RingGeometry(1.5,1.8,24),new THREE.MeshBasicMaterial({color:'#80d8ff',transparent:true,opacity:.8,side:THREE.DoubleSide}));ringM.rotation.x=-Math.PI/2;ringM.position.set(EX.x,.04,EX.z);EX.beam=beam;PORTAL=null;world.add(ringM);
+  if(MODE==='camp'){beam.visible=false;ringM.visible=false;EX.x=EX.z=-99;placeVan('van',...CAMP_PORTAL);buildStations(SP2);}
   for(let i=0;i<MW;i++){solid[i]=solid[(MH-1)*MW+i]=solid[i*MW]=solid[i*MW+MW-1]=1;}
 
 }
@@ -379,7 +432,7 @@ function buildStations(SP2){for(const k in CAMPSPR)delete CAMPSPR[k];CAMPLANT.le
    for(let x=.9;x<MW-.8;x+=1.15){const pine=Math.random()<.5,n=pine?(Math.random()<.6?'pine_t':'pine_s'):(['tree_l','tree_m','tree_autumn'][Math.random()*3|0]);SP2(n,x+R(-.15,.15),MH-.45,R(3.6,4.6),{noOcc:1});}
    for(let x=1.2;x<MW-1;x+=1.6){if(Math.abs(x-18.5)<2.5)continue;SP2(Math.random()<.5?'pine_t':'tree_l',x+R(-.3,.3),MH-1.05,R(4,5));}}
 
-  STN.push({id:'portal',n:'出发点',x:CAMP_PORTAL[0],z:CAMP_PORTAL[1],txt:''});}
+  STN.push({id:'portal',n:'面包车 · 南港市地图',x:CAMP_PORTAL[0],z:CAMP_PORTAL[1],txt:''});}
 const solidAt=(x,z)=>{const i=x|0,j=z|0;return i<0||j<0||i>=MW||j>=MH||cellBlocked(j*MW+i);};
 const hitWall=(x,z,r)=>solidAt(x-r,z-r)||solidAt(x+r,z-r)||solidAt(x-r,z+r)||solidAt(x+r,z+r);
 function moveBody(o,dx,dz){if(!hitWall(o.x+dx,o.z,o.r))o.x+=dx;if(!hitWall(o.x,o.z+dz,o.r))o.z+=dz;}
@@ -976,10 +1029,10 @@ function tickCampFire(dt){
 const WILD_TREES=[],TREE_PARTS=[];
 function treeParticle(x,z,h,col,kind='leaf',needle=false){const sp=new THREE.Sprite(new THREE.SpriteMaterial({color:col,transparent:true,depthWrite:false}));sp.scale.set(needle?.045:.1,needle?.18:.09,1);sp.position.set(x,h,z);scene.add(sp);TREE_PARTS.push({s:sp,x,z,h,col,kind,t:0,T:kind==='smoke'?1.6:kind==='ember'?.8:R(.8,1.5),vx:R(-.4,.4),vz:R(-.25,.25),vh:kind==='smoke'?.7:kind==='ember'?1.8:R(.2,.8),ph:R(0,7)});}
 function treeDust(x,z){for(let i=0;i<10;i++)treeParticle(x+R(-.35,.35),z+R(-.25,.25),.15,'#998978','dust');}
-function treeState(t,state){if(state==='burnt'&&MODE==='wild'&&RUN.stats)RUN.stats.burnt++;const fr=PROP[t.species+'_'+state][0];t.state=state;t.s.material.map=fr.t;t.s.center.set(state==='broken'?.15:.5,0);t.s.scale.set(fr.w*t.k,fr.h*t.k,1);t.s.material.rotation=0;t.s.material.color.set(t.tint);OCC=OCC.filter(o=>o.s!==t.s);if(state!=='broken')OCC.push({s:t.s,x:t.x,z:t.z,w:fr.w*t.k,h:fr.h*t.k,o:1});solid[(t.z|0)*MW+(t.x|0)]=state==='broken'?1:0;flowT=0;}
+function treeState(t,state){if(state==='burnt'&&MODE==='wild'&&RUN.stats)RUN.stats.burnt++;const fr=PROP[t.species+'_'+state][0];t.state=state;t.s.material.map=fr.t;t.s.center.set(t.suburb?fr.ax/fr.w:state==='broken'?.15:.5,0);t.s.scale.set(fr.w*t.k,fr.h*t.k,1);t.s.material.rotation=0;t.s.material.color.set(t.tint);OCC=OCC.filter(o=>o.s!==t.s);if(state!=='broken')OCC.push({s:t.s,x:t.x,z:t.z,w:fr.w*t.k,h:fr.h*t.k,o:1});solid[(t.z|0)*MW+(t.x|0)]=state==='broken'?1:0;flowT=0;}
 function destroyTree(t,el,x,z,spread=false){if(t.state!=='ok')return;t.dir=(t.x-x||Math.cos(P.aim))>=0?-1:1;t.t=0;t.angle=0;if(el==='fire'){t.state='burning';t.burn=3;t.flames=[];for(let i=0;i<3;i++){const f=new THREE.Sprite(new THREE.SpriteMaterial({map:PROP.flame[0].t,transparent:true,depthWrite:false}));f.center.set(.5,0);f.scale.set(.7,.9,1);world.add(f);t.flames.push(f);}if(!spread&&Math.random()<.3){const q=WILD_TREES.find(q=>q!==t&&q.state==='ok'&&Math.hypot(q.x-t.x,q.z-t.z)<=2);if(q)destroyTree(q,'fire',t.x,t.z,true);}}
  else if(el==='thunder'){treeState(t,'split');t.smoke=1.6;}else{t.state='falling';t.fall=0;}}
-function hitTrees(x,z,r,o={}){if(MODE!=='wild'||o.castId==null)return;for(const t of WILD_TREES){if((t.state==='burnt'||t.state==='split'||t.state==='broken')&&Math.hypot(t.x-x,t.z-z)<=r+.45&&!t.casts.has(o.castId)){t.casts.add(o.castId);t.state='gone';t.s.visible=false;OCC=OCC.filter(q=>q.s!==t.s);solid[(t.z|0)*MW+(t.x|0)]=0;flowT=0;treeDust(t.x,t.z);for(let i=0;i<5;i++)treeParticle(t.x+R(-.4,.4),t.z,R(.2,.6),'#5a3e26','leaf');continue;}if(t.state!=='ok'||Math.hypot(t.x-x,t.z-z)>r+.45||t.casts.has(o.castId))continue;t.casts.add(o.castId);const stage=o.stage||0;if(t.t>=.4)t.angle=0;t.t=0;t.dir=(t.x-P.x||Math.cos(P.aim))>=0?-1:1;t.angle=Math.min(14*Math.PI/180,Math.abs(t.angle)+(stage===0?3:stage===1?6:10)*Math.PI/180);const count=stage>=2?RI(5,6):RI(2,3),col=t.species==='autumn'?'#dd712d':t.species==='oak'?'#78a63c':'#254d38';for(let i=0;i<count;i++)treeParticle(t.x+R(-.5,.5),t.z,t.h*R(.5,.8),col,'leaf',t.species==='pine'||t.species==='spruce');if(stage===2)t.hits++;if(stage>=3||t.hits>=3)destroyTree(t,o.el,P.x,P.z);}}
+function hitTrees(x,z,r,o={}){if(MODE!=='wild'||o.castId==null)return;for(const t of WILD_TREES){if((t.state==='burnt'||t.state==='split'||t.state==='broken')&&Math.hypot(t.x-x,t.z-z)<=r+.45&&!t.casts.has(o.castId)){t.casts.add(o.castId);t.state='gone';t.s.visible=false;OCC=OCC.filter(q=>q.s!==t.s);solid[(t.z|0)*MW+(t.x|0)]=0;flowT=0;treeDust(t.x,t.z);for(let i=0;i<5;i++)treeParticle(t.x+R(-.4,.4),t.z,R(.2,.6),'#5a3e26','leaf');continue;}if(t.state!=='ok'||Math.hypot(t.x-x,t.z-z)>r+.45||t.casts.has(o.castId))continue;t.casts.add(o.castId);const stage=o.stage||0;if(t.t>=.4)t.angle=0;t.t=0;t.dir=(t.x-P.x||Math.cos(P.aim))>=0?-1:1;t.angle=Math.min(14*Math.PI/180,Math.abs(t.angle)+(stage===0?3:stage===1?6:10)*Math.PI/180);const count=stage>=2?RI(5,6):RI(2,3),col=t.species==='plane'?'#b8bf45':t.species==='osman'?'#cbb642':'#54863c';for(let i=0;i<count;i++)treeParticle(t.x+R(-.5,.5),t.z,t.h*R(.5,.8),col,'leaf',t.species==='metaseq');if(stage===2)t.hits++;if(stage>=3||t.hits>=3)destroyTree(t,o.el,P.x,P.z);}}
 function tickWildTrees(dt){for(const t of WILD_TREES){t.t+=dt;if(t.state==='ok'){const a=t.t<.4?t.dir*t.angle*Math.cos(t.t*28)*Math.exp(-t.t*10):0;t.s.material.rotation=a+(t.hits===2?Math.sin(S.t*42)*.008:0);t.s.scale.y=t.h*(1-(t.t<.4?.05*Math.sin(t.t/.4*Math.PI):0));t.s.material.color.set(t.tint).multiplyScalar(t.hits===2?.82:1);}
  else if(t.state==='falling'){t.fall+=dt;t.s.material.rotation=t.dir*Math.min(1,t.fall/.5)*Math.PI/2;t.s.material.opacity=Math.max(.25,1-t.fall);if(t.fall>=.5){treeDust(t.x,t.z);treeState(t,'broken');t.s.material.opacity=1;}}
  else if(t.state==='burning'){t.burn-=dt;t.flames.forEach((f,i)=>{f.material.map=PROP.flame[(S.t*9+i*2|0)%6].t;f.position.set(t.x+(i-1)*.4,t.h*(.2+i*.18),t.z+.05);});if(Math.random()<dt*18)treeParticle(t.x+R(-.6,.6),t.z,t.h*R(.3,.8),'#ffc550','ember');if(t.burn<=0){for(const f of t.flames){world.remove(f);f.material.dispose();}t.flames=[];treeState(t,'burnt');t.smoke=2;}}
@@ -1059,7 +1112,7 @@ const UPS=[['hp','体能','最大生命 +10%'],['dmg','枪械训练','枪械伤�
 let META={gem:0,lv:{hp:0,dmg:0,move:0,pot:0},loop:1,stash:[],safe:[null,null]};try{const m=JSON.parse(localStorage.getItem('sangshi_v1')||'null');if(m)META={...META,...m,lv:{...META.lv,...m.lv}};}catch(e){}
 const NAME=()=> '你';
 function saveMeta(){try{localStorage.setItem('sangshi_v1',JSON.stringify(META));}catch(e){}}
-const ITEM_NAMES={supplies:'物资',shells:'霰弹',pistolAmmo:'手枪弹药',medkit:'急救包'};
+const ITEM_NAMES={supplies:'物资',shells:'霰弹',pistolAmmo:'手枪弹药',medkit:'急救包',can:'罐头食品',water:'饮用水'};
 const inventoryPanel=document.createElement('div');inventoryPanel.id='inventory';inventoryPanel.className='hide';document.body.appendChild(inventoryPanel);
 const uiStyle=document.createElement('style');uiStyle.textContent=`#inventory{position:absolute;z-index:25;left:50%;top:50%;transform:translate(-50%,-50%);width:min(600px,90vw);max-height:85vh;overflow:auto;background:#171b20;border:2px solid #8b7855;padding:16px;box-sizing:border-box}#inventory h2{margin:0 0 10px;font-size:20px}#inventory .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0}#inventory button,.loadbtn{font:inherit;min-height:44px;background:#303833;color:#eadab9;border:1px solid #727468;cursor:pointer;padding:8px}#inventory .safe{border:2px solid #bc9b48}#inventory p{font-size:13px;line-height:1.6}#fps{position:absolute;left:12px;bottom:12px;z-index:5;color:#c8d8bb;text-shadow:1px 1px #000;font-size:12px;pointer-events:none}#catalog{display:flex;gap:15px;justify-content:center}#catalog img{image-rendering:pixelated;width:90px}#hurt,#chg,#loopFx{display:none!important}`;document.head.appendChild(uiStyle);
 let bagOpen=false,bagSelection=null,PAUSE=false,STNOPEN=null;
@@ -1074,18 +1127,18 @@ const BAG_SYS={get open(){return bagOpen;}};
 window.GAME={addItem};
 function applyPermanentStats(){const old=P.mhp;P.mhp=Math.round(100*(1+.1*META.lv.hp));P.hp=Math.min(P.mhp,P.hp+Math.max(0,P.mhp-old));}
 function nearStation(){if(MODE!=='camp'||!P)return null;return STN.find(st=>Math.hypot(st.x-P.x,st.z-P.z)<2.5)||null;}
-function openStation(st){STNOPEN=st;running=false;keys={};$('camp').classList.remove('hide');$('stnT').textContent=st.n;$('gem').textContent='营地物资：'+META.gem;$('depart').style.display=st.id==='portal'?'':'none';
- if(st.id==='portal'){if(!departure)planDeparture();$('stnD').textContent=`郊区 · ${TIMEWEATHER.weather[departure.weather].name} · ${TIMEWEATHER.periods[departure.tod0].name}。手枪主武器、霰弹枪副武器。`;let options=META.stash.map((it,i)=>`<button class="loadbtn" data-take="${i}">携带 ${ITEM_NAMES[it.id]} ×${it.n}</button>`).join('');$('ups').innerHTML='<div class="up" style="width:90%">装备：手枪 12 发 / 无限备弹，霰弹枪 6 发；基础补给：霰弹 18、急救包 2。<br>仓库可选补给：<br>'+ (options||'暂无额外补给')+'</div>';for(const b of $('ups').querySelectorAll('[data-take]'))b.onclick=()=>{const it=META.stash.splice(+b.dataset.take,1)[0];departureItems.push(it);saveMeta();openStation(st);};}
+function openStation(st){STNOPEN=st;running=false;keys={};$('camp').classList.remove('hide');$('stnT').textContent=st.n;$('gem').textContent='营地物资：'+META.gem;$('depart').style.display=st.id==='portal'?'':'none';$('depart').disabled=false;
+ if(st.id==='portal'){if(!departure)planDeparture();renderCityMap();}
  else if(st.id==='store'){$('stnD').textContent='撤离后背包物品存入仓库。安全箱随你保留。';$('ups').innerHTML='<div class="up">'+(META.stash.map(it=>ITEM_NAMES[it.id]+' ×'+it.n).join('<br>')||'仓库为空')+'</div>';}
  else {$('stnD').textContent='永久训练与营地补给';$('ups').innerHTML=UPS.map(u=>{const l=META.lv[u.id]||0;return `<div class="up"><b>${u.n} ${l}/5</b>${u.d}<br><button data-up="${u.id}" ${l>=5||META.gem<u.c(l)?'disabled':''}>升级 · ${u.c(l)||0} 物资</button></div>`;}).join('');for(const b of $('ups').querySelectorAll('[data-up]'))b.onclick=()=>{const u=UPS.find(v=>v.id===b.dataset.up),l=META.lv[u.id]||0;if(l>=5||META.gem<u.c(l))return;META.gem-=u.c(l);META.lv[u.id]=l+1;applyPermanentStats();saveMeta();openStation(st);};}}
 let departureItems=[];
-function closeStation(){if(STNOPEN?.id==='portal'&&departureItems.length){META.stash.push(...departureItems);departureItems=[];saveMeta();}STNOPEN=null;$('camp').classList.add('hide');running=true;}
+function closeStation(){selectedRegion=null;if(STNOPEN?.id==='portal'&&departureItems.length){META.stash.push(...departureItems);departureItems=[];saveMeta();}STNOPEN=null;$('camp').classList.add('hide');running=true;}
 $('stnX').onclick=closeStation;
-function enterCamp(){MODE='camp';MW=MH=CAMP_N;STNOPEN=null;$('ov').classList.add('hide');$('camp').classList.add('hide');reset();P.x=18.5;P.z=23.5;unstick(P);running=true;AUDIO.playBgm('camp');say('你回到营地 · 前往出发点按 F，或按下方按钮出发');}
-function depart(){if(!HERO)return;if(!departure)planDeparture();const plan={...departure},extra=departureItems;departureItems=[];MODE='wild';MW=MH=WILD_N;$('camp').classList.add('hide');STNOPEN=null;reset(plan);for(const it of extra)addItem(it);running=true;AUDIO.playBgm('wild');say('搜集物资，沿乡道寻找蓝色撤离光柱');}
+function enterCamp(){MODE='camp';MW=MH=CAMP_N;STNOPEN=null;$('ov').classList.add('hide');$('camp').classList.add('hide');reset();P.x=18.5;P.z=23.5;unstick(P);running=true;AUDIO.playBgm('camp');say('你回到营地 · 走近面包车按 F，选择南港市区域出发');}
+function depart(){if(!HERO||selectedRegion!=='suburb')return;if(!departure)planDeparture();const plan={...departure},extra=departureItems;departureItems=[];MODE='wild';MW=MH=WILD_N;$('camp').classList.add('hide');STNOPEN=null;reset(plan);for(const it of extra)addItem(it);running=true;AUDIO.playBgm('wild');say('搜集物资，沿乡道寻找蓝色撤离光柱');}
 $('depart').onclick=depart;
 function reset(plan=null){
- AUDIO.stopLoops();resetCampDetails();if(P)dropActor(P.a);for(const b of B){scene.remove(b.s);b.s.geometry.dispose();b.s.material.dispose();}for(const d of DROPS)scene.remove(d.s);for(const q of FIRES)scene.remove(q.m);FIRES.length=0;B=[];DROPS=[];Z=[];FX=[];NUMS.length=SPKS.length=0;for(const q of RINGS)scene.remove(q.m);RINGS.length=0;keys={};mouse.down=false;toggleBag(false);FLOW=null;flowT=0;
+ AUDIO.stopLoops();resetSuburbEffects();resetCampDetails();if(P)dropActor(P.a);for(const b of B){scene.remove(b.s);b.s.geometry.dispose();b.s.material.dispose();}for(const d of DROPS)scene.remove(d.s);for(const q of FIRES)scene.remove(q.m);FIRES.length=0;B=[];DROPS=[];Z=[];FX=[];NUMS.length=SPKS.length=0;for(const q of RINGS)scene.remove(q.m);RINGS.length=0;keys={};mouse.down=false;toggleBag(false);FLOW=null;flowT=0;
  buildWorld();makeFires();resetCampFire();const mhp=Math.round(100*(1+.1*META.lv.hp));P={x:MW/2,z:MH/2,r:.3,hp:mhp,mhp,bag:0,copper:0,ex:0,aim:Math.PI/2,inv:0,walk:0,kills:0,dt:0,dcd:0,dvx:0,dvz:0,hurtT:0,castT:0,anT:0,recoil:0,items:Array(16).fill(null),safe:structuredClone(META.safe),g:{ms:0},guns:GUN_ORDER.map(id=>({...GUNS[id],id,ammo:GUNS[id].capacity,cooldown:0,reloadLeft:0,heat:0})),activeGun:0,a:actor(1)};
  S={t:0,wave:1,T:600,msgT:0,combo:0,comboT:0,bestCombo:0,tod0:plan?.tod0??4,weather:plan?.weather||'clear',rage:0,shake:0};departure=null;
  if(MODE==='wild'){[P.x,P.z]=MAP.spawn;addItem({id:'shells',n:18});addItem({id:'medkit',n:2});populate();initRun();}else{RUN.fog=null;RUN.exits=[];}if(ZBATCH)ZBATCH.count=ZSHADOW.count=0;camera.position.set(P.x,30,P.z+15);
@@ -1099,7 +1152,7 @@ const GUN_ORDER=['pistol','shotgun'];let CASTID=0;
 const FIRES=[],FLASH_TEX=tex(11,11,g=>{g.fillStyle='#ff9c32';g.fillRect(3,1,5,9);g.fillRect(1,3,9,5);g.fillStyle='#fff7ac';g.fillRect(4,3,3,5);g.fillRect(3,4,5,3);});
 const muzzle=new THREE.Sprite(new THREE.SpriteMaterial({map:FLASH_TEX,transparent:true,depthWrite:false}));muzzle.scale.set(.38,.38,1);muzzle.visible=false;scene.add(muzzle);
 function assist(dir,range=23){let best=null,dist=range;for(const z of Z){if(z.hp<=0)continue;const dx=z.x-P.x,dz=z.z-P.z,d=Math.hypot(dx,dz),delta=Math.atan2(Math.sin(Math.atan2(dz,dx)-dir),Math.cos(Math.atan2(dz,dx)-dir));if(d>=dist||Math.abs(delta)>Math.PI/10)continue;let clear=true;for(let t=.6;t<d;t+=.3)if(solidAt(P.x+dx/d*t,P.z+dz/d*t)){clear=false;break;}if(clear){best=z;dist=d;}}return best;}
-function fireGun(hand){if(!running||PAUSE||bagOpen||P.hp<=0||P.dt>0)return false;const gun=P.guns[hand];P.activeGun=hand;if(gun.cooldown>0||gun.reloadLeft>0)return false;if(gun.ammo<=0){reload(hand);return false;}gun.ammo--;gun.cooldown=1/gun.rate;const z=assist(P.aim,gun.range),aim=z?Math.atan2(z.z-P.z,z.x-P.x):P.aim,spread=gun.spread+gun.heat*gun.recoil;gun.heat=Math.min(4,gun.heat+1);P.castT=.2;P.recoil=gun.recoil;P.shotAim=aim;noise(gun.noiseRadius);AUDIO.sfx(hand?'gun_shotgun':'gun_pistol');
+function fireGun(hand){if(!running||PAUSE||bagOpen||P.hp<=0||P.dt>0)return false;const gun=P.guns[hand];P.activeGun=hand;if(gun.cooldown>0||gun.reloadLeft>0)return false;if(gun.ammo<=0){reload(hand);return false;}gun.ammo--;gun.cooldown=1/gun.rate;const z=assist(P.aim,gun.range),aim=z?Math.atan2(z.z-P.z,z.x-P.x):P.aim,spread=gun.spread+gun.heat*gun.recoil;gun.heat=Math.min(4,gun.heat+1);P.castT=.2;P.recoil=gun.recoil;P.shotAim=aim;noise(gun.noiseRadius);AUDIO.sfx(hand?'gun_shotgun':'gun_pistol');ejectShell(hand);
  for(let i=0;i<gun.pellets;i++){const a=aim+(gun.pellets>1?(i-3)/3*spread:R(-spread,spread)),speed=38;
   const geo=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,0),new THREE.Vector3(-Math.cos(a)*.65,0,-Math.sin(a)*.65)]),s=new THREE.Line(geo,new THREE.LineBasicMaterial({color:'#ffe37c'}));scene.add(s);
   B.push({x:P.x+Math.cos(a)*.45,z:P.z+Math.sin(a)*.45,vx:Math.cos(a)*speed,vz:Math.sin(a)*speed,remaining:gun.range,damage:gun.damage*(1+.08*META.lv.dmg),ammo:AMMO_TYPES[gun.ammoType],pierce:AMMO_TYPES[gun.ammoType].pierce,hit:new Set(),id:++CASTID,s});
@@ -1109,14 +1162,14 @@ function fireGun(hand){if(!running||PAUSE||bagOpen||P.hp<=0||P.dt>0)return false
 function reload(hand=P.activeGun){const gun=P.guns[hand];if(gun.reloadLeft>0||gun.ammo===gun.capacity)return;gun.reserve=gun.id==='pistol'?Infinity:countItem('shells');if(gun.reserve<=0){say('没有霰弹备弹');return;}gun.reloadLeft=gun.reloadTime;AUDIO.sfx(gun.id==='pistol'?'reload_pistol':'reload_shotgun');say(gun.name+'换弹中');}
 function gunTick(dt){for(const gun of P.guns){gun.cooldown=Math.max(0,gun.cooldown-dt);gun.heat=Math.max(0,gun.heat-dt*2);gun.reserve=gun.id==='pistol'?Infinity:countItem('shells');if(gun.reloadLeft>0){gun.reloadLeft-=dt;if(gun.reloadLeft<=0){const n=Math.min(gun.capacity-gun.ammo,gun.reserve);if(gun.id==='pistol'||consumeItem('shells',n))gun.ammo+=n;}}}
  for(const b of B){const dist=Math.min(b.remaining,Math.hypot(b.vx,b.vz)*dt),steps=Math.max(1,Math.ceil(dist/.18)),dx=b.vx/38*dist/steps,dz=b.vz/38*dist/steps;
-  for(let j=0;j<steps&&b.remaining>0;j++){b.x+=dx;b.z+=dz;b.remaining-=dist/steps;if(solidAt(b.x,b.z)){hitTrees(b.x,b.z,.25,{castId:b.id,stage:2,el:b.ammo.burn?'fire':'normal'});breakMapWalls(b.x,b.z,.2,{castId:b.id});b.remaining=0;break;}
+  for(let j=0;j<steps&&b.remaining>0;j++){b.x+=dx;b.z+=dz;b.remaining-=dist/steps;if(solidAt(b.x,b.z)){hitTrees(b.x,b.z,.25,{castId:b.id,stage:2,el:b.ammo.burn?'fire':'normal'});breakMapWalls(b.x,b.z,.2,{castId:b.id});spriteEffect('spark',b.x,b.z,.65,.22);b.remaining=0;break;}
    for(const z of Z)if(z.hp>0&&!b.hit.has(z)&&Math.hypot(z.x-b.x,z.z-b.z)<z.r+.13){b.hit.add(z);hurt(z,b.damage,P.x,P.z,1.3);if(b.ammo.burn){z.burn=Math.max(z.burn||0,b.ammo.burn);if(b.ammo.fire)addFire(b.x,b.z);}if(b.pierce-->0){}else b.remaining=0;break;}
   }b.s.position.set(b.x,.9,b.z);if(b.remaining<=0){scene.remove(b.s);b.s.geometry.dispose();b.s.material.dispose();}
  }B=B.filter(b=>b.remaining>0);
  for(const q of FIRES){q.t-=dt;q.tick-=dt;if(q.tick<=0){q.tick=.3;for(const z of Z)if(z.hp>0&&Math.hypot(z.x-q.x,z.z-q.z)<.7)hurt(z,3,q.x,q.z,0,true);}q.m.material.opacity=Math.min(.65,q.t);if(q.t<=0){scene.remove(q.m);q.m.geometry.dispose();q.m.material.dispose();}}for(let i=FIRES.length-1;i>=0;i--)if(FIRES[i].t<=0)FIRES.splice(i,1);
 }
 function addFire(x,z){const m=new THREE.Mesh(new THREE.CircleGeometry(.6,8),new THREE.MeshBasicMaterial({color:'#e78b37',transparent:true,opacity:.6,depthWrite:false}));m.rotation.x=-Math.PI/2;m.position.set(x,.05,z);scene.add(m);FIRES.push({x,z,t:2,tick:0,m});}
-function hurt(z,damage,x,z0,kb=1,dot=false){if(z.hp<=0)return;alertZ(z,true);if(z.role==='rest'&&!z.wasHit)damage*=2;z.wasHit=true;z.hp-=damage;z.hit=.15;z.flash=.07;const d=Math.hypot(z.x-x,z.z-z0)||1;z.kb=[(z.x-x)/d*kb,(z.z-z0)/d*kb];dmgNum(z.x,z.z,damage,false);if(!dot)for(let i=0;i<3;i++)spark(z.x,z.z,Math.atan2(z.z-z0,z.x-x),false);if(z.hp<=0){z.dieT=0;P.kills++;comboHit();if(Math.random()<.25)dropItem(z.x,z.z,{id:'supplies',n:RI(1,3)});}}
+function hurt(z,damage,x,z0,kb=1,dot=false){if(z.hp<=0)return;alertZ(z,true);if(z.role==='rest'&&!z.wasHit)damage*=2;z.wasHit=true;z.hp-=damage;z.hit=.15;z.flash=.07;const d=Math.hypot(z.x-x,z.z-z0)||1;z.kb=[(z.x-x)/d*kb,(z.z-z0)/d*kb];dmgNum(z.x,z.z,damage,false);if(!dot)spriteEffect('blood',z.x,z.z,1.1,.25);if(z.hp<=0){z.dieT=0;bloodPool(z.x,z.z);spriteEffect('dust',z.x,z.z,1.3,.36);P.kills++;comboHit();if(Math.random()<.25)dropItem(z.x,z.z,{id:'supplies',n:RI(1,3)});}}
 function playerDamage(n){if(P.inv>0||P.hp<=0||DEBUG_STATE.god)return;P.hp-=n;P.inv=.45;P.hurtT=.2;AUDIO.sfx('rin_hurt');if(P.hp<=0)over();}
 function dash(){if(!running||bagOpen||P.dcd>0||P.hp<=0)return;let dx=mvx,dz=mvz;if(Math.hypot(dx,dz)<.1){dx=Math.cos(P.aim);dz=Math.sin(P.aim);}const l=Math.hypot(dx,dz)||1;P.dvx=dx/l;P.dvz=dz/l;P.dt=.26;P.dcd=1.2*(1-.05*META.lv.move);P.inv=.32;AUDIO.sfx('dash');}
 function drink(){if(P.hp>=P.mhp||P.hp<=0)return;if(!consumeItem('medkit')){say('没有急救包');return;}P.hp=Math.min(P.mhp,P.hp+Math.round(40*(1+.25*META.lv.pot)));say('你使用了急救包');AUDIO.sfx('drink');}
@@ -1157,20 +1210,21 @@ function zombieTick(dt){
 
 /* ===== [搜打撤] 普通/医疗/弹药箱，F 持续读条，唯一边缘撤离点 ===== */
 const RUN={fog:null,exits:[]};
-const LOOT={normal:{name:'普通物资箱',color:'#b49a65'},medical:{name:'医疗箱',color:'#cc7373'},ammo:{name:'弹药箱',color:'#b4b36b'}};
+const LOOT={normal:{name:'纸箱',art:'loot_box',width:1.45,color:'#b49a65'},locker:{name:'铁皮柜',art:'loot_locker',width:1.35,color:'#8e9e78'},medical:{name:'医药箱',art:'loot_med',width:1.1,color:'#cc7373'},ammo:{name:'弹药箱',art:'loot_ammo',width:1.3,color:'#b4b36b'}};
 function initRun(){RUN.fog=new Uint8Array(MW*MH);RUN.exits=[{x:EX.x,z:EX.z,open:true}];S.nextHunt=120;let i=0;
- for(const h of MAP.buildings){addLootBox(h.x+1,h.z+1,['normal','medical','ammo'][i++%3]);addLootBox(h.x-5.5,h.z+4,['normal','medical','ammo'][i++%3]);}
+ for(const h of MAP.buildings){addLootBox(h.x+(h.enterable?1:4.8),h.z+(h.enterable?1:3),['normal','locker','medical','ammo'][i++%4]);addLootBox(h.x-5.5,h.z+4,['normal','locker','medical','ammo'][i++%4]);}
  addLootBox(35.5,45.5,'ammo');addLootBox(9.5,43.5,'normal');
 }
-function addLootBox(x,z,kind){const k=LOOT[kind],f=(PROP.chest_wood||PROP.chest)[0],s=new THREE.Sprite(new THREE.SpriteMaterial({map:f.t,color:k.color,transparent:true,alphaTest:.1}));s.center.set(.5,0);s.scale.set(.95*f.w/f.h,.95,1);s.position.set(x,0,z);world.add(s);CH.push({x,z,kind,s,p:0,open:false});}
+function addLootBox(x,z,kind){const k=LOOT[kind],f=SUB.scene[k.art],s=suburbSprite(k.art,x,z,k.width);CH.push({x,z,kind,s,unit:k.width/f.w,p:0,open:false});}
 function nearChest(){return CH.find(c=>!c.open&&Math.hypot(c.x-P.x,c.z-P.z)<1.8);}
 function interact(){if(!running||bagOpen)return;const st=nearStation();if(st)openStation(st);}
-function lootTick(dt){for(const c of CH){if(c.open)continue;if(keys.KeyF&&Math.hypot(c.x-P.x,c.z-P.z)<1.8){c.p+=dt;if(c.p>=1.2){c.open=true;const fr=(PROP.chest_wood_open||PROP.chest_open)[0];c.s.material.map=fr.t;AUDIO.sfx('chest_open');const items=c.kind==='medical'?[{id:'medkit',n:RI(2,3)},{id:'supplies',n:RI(3,6)}]:c.kind==='ammo'?[{id:'shells',n:RI(10,18)},{id:'pistolAmmo',n:24}]:[{id:'supplies',n:RI(8,16)},{id:'shells',n:6},{id:'medkit',n:1}];items.forEach((it,i)=>dropItem(c.x+(i-1)*.55,c.z+.4,it));say('物资箱已打开');noise(5);}}else c.p=Math.max(0,c.p-dt*2);}
+function lootTick(dt){for(const c of CH){if(c.open)continue;if(keys.KeyF&&Math.hypot(c.x-P.x,c.z-P.z)<1.8){c.p+=dt;if(c.p>=1.2){c.open=true;const fr=SUB.scene[LOOT[c.kind].art+'_open'];c.s.material.map=fr.t;c.s.scale.set(fr.w*c.unit,fr.h*c.unit,1);AUDIO.sfx('chest_open');const items=c.kind==='medical'?[{id:'medkit',n:RI(3,5)},{id:'supplies',n:RI(3,6)}]:c.kind==='ammo'?[{id:'shells',n:RI(16,24)},{id:'pistolAmmo',n:36}]:c.kind==='locker'?[{id:'supplies',n:RI(12,20)},{id:'medkit',n:1},{id:'shells',n:8}]:[{id:'supplies',n:RI(8,16)},{id:'can',n:RI(1,2)},{id:'water',n:1}];items.forEach((it,i)=>dropItem(c.x+(i-1)*.55,c.z+.4,it));say('物资箱已打开');noise(5);}}else c.p=Math.max(0,c.p-dt*2);}
  for(const d of DROPS){d.age+=dt;d.t-=dt;d.h=Math.max(0,d.h+d.vh*dt);d.vh-=12*dt;d.s.position.set(d.x,.2+d.h,d.z);if(d.age>.4&&Math.hypot(d.x-P.x,d.z-P.z)<1.8&&addItem(d.item)){d.t=0;AUDIO.sfx('pick_sp');}if(d.t<=0){scene.remove(d.s);d.s.material.dispose();}}DROPS=DROPS.filter(d=>d.t>0);
  if(Math.hypot(P.x-EX.x,P.z-EX.z)<1.6&&P.hp>0){P.ex+=dt;AUDIO.updateExtract(P.ex/6,true);if(P.ex>=6)extract();}else{P.ex=0;AUDIO.updateExtract(0,false);}
 }
-const LOOT_TEX=tex(10,10,g=>{g.fillStyle='#1a1a1d';g.fillRect(1,1,8,8);g.fillStyle='#d6c79c';g.fillRect(2,2,6,6);g.fillStyle='#fff0ce';g.fillRect(3,3,4,1);});
-function dropItem(x,z,item){const s=new THREE.Sprite(new THREE.SpriteMaterial({map:LOOT_TEX,color:item.id==='medkit'?'#f08e8e':item.id==='shells'?'#e6cf77':'#c4d4b7',transparent:true}));s.scale.set(.35,.35,1);scene.add(s);DROPS.push({x,z,item:{...item},s,age:0,t:120,h:.2,vh:2.6});}
+const ITEM_ART={medkit:'medkit',pistolAmmo:'ammo_pistol',shells:'ammo_shells',can:'can',water:'water',supplies:'can'};
+function dropItem(x,z,item){const f=SUB.items[ITEM_ART[item.id]||'can'],width=item.id==='water'?.38:.65,s=new THREE.Sprite(new THREE.SpriteMaterial({map:f.t,transparent:true,alphaTest:.1}));s.scale.set(width,width*f.h/f.w,1);scene.add(s);DROPS.push({x,z,item:{...item},s,age:0,t:120,h:.2,vh:2.6});}
+
 function result(title,text){const o=$('ov');o.classList.remove('hide');o.querySelector('h1').textContent=title;o.querySelector('p').innerHTML=text;$('go').textContent='回营地';}
 function over(){running=false;P.hp=0;META.safe=structuredClone(P.safe);META.loop++;saveMeta();AUDIO.stopLoops();AUDIO.sfx('rin_die');result('你倒下了','普通背包遗失，安全箱物品保留。<br>击倒 '+P.kills+' 只丧尸');}
 function extract(){running=false;META.safe=structuredClone(P.safe);let supplies=0;for(const it of P.items.filter(Boolean)){if(it.id==='supplies')supplies+=it.n;else {const old=META.stash.find(v=>v.id===it.id);if(old)old.n+=it.n;else META.stash.push({...it});}}META.gem+=supplies;saveMeta();AUDIO.stopLoops();AUDIO.sfx('extract_ok');result('你撤离成功！',`带回 ${supplies} 份物资，弹药和急救包已入库。<br>用时 ${Math.floor(S.t/60)}:${String(Math.floor(S.t%60)).padStart(2,'0')} · 击倒 ${P.kills} 只丧尸`);}
@@ -1188,19 +1242,19 @@ cv.addEventListener('touchmove',e=>{for(const t of e.changedTouches)if(stickL?.i
 for(const ev of ['touchend','touchcancel'])cv.addEventListener(ev,e=>{for(const t of e.changedTouches)if(stickL?.id===t.identifier)stickL=null;});
 $('bR2').onclick=()=>fireGun(1);$('bDs').onclick=dash;$('bPt').onclick=drink;$('bR2').textContent='霰弹枪';
 const reloadBtn=document.createElement('button');reloadBtn.className='tb';reloadBtn.textContent='换弹';reloadBtn.style.cssText='right:155px;bottom:150px';reloadBtn.onclick=()=>reload();document.body.appendChild(reloadBtn);
-const launchBtn=document.createElement('button');launchBtn.className='loadbtn';launchBtn.id='launch';launchBtn.textContent='整理装备 · 出发';launchBtn.style.cssText='position:absolute;bottom:75px;left:50%;transform:translateX(-50%);z-index:4';launchBtn.onclick=()=>openStation(STN.find(s=>s.id==='portal'));document.body.appendChild(launchBtn);
+const launchBtn=document.createElement('button');launchBtn.className='loadbtn';launchBtn.id='launch';launchBtn.textContent='南港市地图 · 出发';launchBtn.style.cssText='position:absolute;bottom:75px;left:50%;transform:translateX(-50%);z-index:4';launchBtn.onclick=()=>openStation(STN.find(s=>s.id==='portal'));document.body.appendChild(launchBtn);
 function update(dt){S.t+=dt;P.anT+=dt;if((S.msgT-=dt)<=0)$('msg').style.opacity=0;
  let mx=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0),mz=(keys.KeyS||keys.ArrowDown?1:0)-(keys.KeyW||keys.ArrowUp?1:0);if(stickL){mx=(stickL.x-stickL.ox)/50;mz=(stickL.y-stickL.oy)/50;}const l=Math.hypot(mx,mz);if(l>1){mx/=l;mz/=l;}mvx=mx;mvz=mz;
  for(const key of ['inv','hurtT','castT','dcd','recoil'])P[key]=Math.max(0,P[key]-dt);
  if(P.dt>0){P.dt-=dt;moveBody(P,P.dvx*12*dt,P.dvz*12*dt);}else {const sp=4.6*(1+.04*META.lv.move)*(1+(P.g.ms||0));moveBody(P,mx*sp*dt,mz*sp*dt);if(l>.1)P.walk+=dt*8;}unstick(P);
  if(!TOUCH){ndc.set(mouse.x/innerWidth*2-1,-mouse.y/innerHeight*2+1);ray.setFromCamera(ndc,camera);if(ray.ray.intersectPlane(plane,tmpV))P.aim=Math.atan2(tmpV.z-P.z,tmpV.x-P.x);}
- gunTick(dt);tickWildTrees(dt);
+ gunTick(dt);tickWildTrees(dt);tickSuburbEffects(dt);
  if(MODE==='wild'){if(S.t>S.T&&!S.rage){S.rage=1;say('丧尸开始狂躁，尽快撤离');}if(S.t>S.nextHunt&&Z.length<400){spawnHunters();S.nextHunt=S.t+R(60,90);}zombieTick(dt);lootTick(dt);if((S.mapT=(S.mapT||0)-dt)<=0){S.mapT=.3;for(let z=Math.max(0,(P.z-10)|0);z<Math.min(MH,P.z+10);z++)for(let x=Math.max(0,(P.x-10)|0);x<Math.min(MW,P.x+10);x++)if(Math.hypot(x-P.x,z-P.z)<10)RUN.fog[z*MW+x]=1;}}else S.t=0;
  if(S.comboT>0&&(S.comboT-=dt)<=0)S.combo=0;for(const q of RINGS){q.t+=dt;q.m.scale.setScalar(1+q.t*6);q.m.material.opacity=Math.max(0,1-q.t/.7);if(q.t>.7)scene.remove(q.m);}for(let i=RINGS.length-1;i>=0;i--)if(RINGS[i].t>.7)RINGS.splice(i,1);
 }
 let GHOST=null;
 function occlude(dt){let hid=false;for(const o of OCC){const behind=o.soft?Math.abs(o.x-P.x)<o.w*.5&&Math.abs(o.z-P.z)<Math.max(.4,o.h*.65):o.z>P.z&&o.z-P.z<o.h*.55+.5&&Math.abs(o.x-P.x)<o.w*.42;const target=behind?.35:1;o.o+=(target-o.o)*Math.min(1,dt*10);o.s.material.opacity=o.o;if(behind&&!o.soft)hid=true;}
- if(MODE==='wild')for(const h of MAP.buildings){const inside=Math.abs(P.x-h.x)<4.5&&Math.abs(P.z-h.z)<3.5;h.roof.material.opacity+=( (inside?.12:1)-h.roof.material.opacity)*Math.min(1,dt*10);}
+ if(MODE==='wild')for(const h of MAP.buildings){const inside=h.enterable&&Math.abs(P.x-h.x)<3.3&&Math.abs(P.z-h.z)<2.6;h.roof.material.opacity+=((inside?.08:1)-h.roof.material.opacity)*Math.min(1,dt*10);h.facade.material.opacity+=((inside?.25:1)-h.facade.material.opacity)*Math.min(1,dt*10);}
  if(!GHOST){GHOST=new THREE.Sprite(new THREE.SpriteMaterial({transparent:true,depthTest:false,depthWrite:false,color:'#b5c7c1',opacity:.4}));GHOST.renderOrder=999;scene.add(GHOST);}GHOST.visible=hid&&P.hp>0;if(GHOST.visible){GHOST.material.map=P.a.s.material.map;GHOST.center.copy(P.a.s.center);GHOST.scale.copy(P.a.s.scale);GHOST.position.copy(P.a.s.position);}
 }
 const camOff=new THREE.Vector3(0,30,15),look=new THREE.Vector3();
@@ -1208,13 +1262,13 @@ function draw(dt){if(!HERO)return;look.set(P.x,0,P.z);camera.position.lerp(tmpV.
  const fa=P.dt>0?Math.atan2(P.dvz,P.dvx):P.aim,sn=Math.sin(fa),direction=sn>.55?'front':sn<-.55?'back':'side',A=RIN[direction];let f;
  if(P.hp<=0)f=A.dead[0];else if(P.dt>0)f=A.roll[Math.min(2,Math.max(0,(.26-P.dt)/.26*3|0))];else if(P.hurtT>0)f=A.hurt[0];else if(P.castT>0)f=A.cast[P.castT>.1?0:1];else if(Math.hypot(mvx,mvz)>.1)f=A.run[(P.walk|0)%4];else f=A.idle[(P.anT*3|0)%2];
  setFrame(P.a,f,direction==='side'&&Math.cos(fa)<0);const recoil=P.castT>0?Math.sin((.2-P.castT)/.2*Math.PI)*P.guns[P.activeGun].recoil*1.2:0;P.a.s.position.set(P.x-Math.cos(fa)*recoil,0,P.z-Math.sin(fa)*recoil);P.a.sh.position.set(P.x,.02,P.z);P.a.s.material.opacity=1;
- muzzle.visible=P.castT>.07&&P.castT<.16;if(muzzle.visible){if(direction==='back')muzzle.position.set(P.x,1.85,P.z-.6);else muzzle.position.set(P.x+Math.cos(fa)*.7,1,P.z+Math.sin(fa)*.7);}
+ drawHeldGun(direction);drawRoadLights();if(EXIT_FLARE){const f=SUB.items['flare'+((P.anT*7|0)%3)],u=EXIT_FLARE.userData.base;EXIT_FLARE.material.map=f.t;EXIT_FLARE.scale.set(f.w*u,f.h*u,1);}
  drawZombies();drawTimeWeather();
  const near=fires.map((p,i)=>[i,(p[0]-P.x)**2+(p[1]-P.z)**2]).sort((a,b)=>a[1]-b[1]);FIREL.forEach((l,i)=>{const n=near[i];if(n){l.position.set(fires[n[0]][0],1.2,fires[n[0]][1]);l.intensity=20;}else l.intensity=0;});
  if(PROP){for(const f of FIREA)f.material.map=PROP.fire[(P.anT*8|0)%4].t;if(WATERM)WATERM.map=PROP.water[(P.anT*3|0)%4].t;if(PORTAL)PORTAL.material.map=PROP.portal[(P.anT*6|0)%4].t;for(const f of CAMPFL)f.material.map=(PROP.cf_flame||PROP.flame)[(P.anT*9|0)%(PROP.cf_flame?8:6)].t;if(MODE==='camp')for(const [n,sp,fps] of CAMPFT)if(sp)sp.material.map=PROP[n][(P.anT*fps|0)%PROP[n].length].t;}
  occlude(dt);tickCampFire(dt);tickFountain(dt);castL.intensity=0;
  $('hp').firstChild.style.width=Math.max(0,P.hp)/P.mhp*100+'%';$('hp').lastChild.textContent=`${Math.max(0,P.hp|0)}/${P.mhp}`;const gun=P.guns[P.activeGun];$('mp').firstChild.style.width=gun.ammo/gun.capacity*100+'%';$('mp').lastChild.textContent=`${gun.name} ${gun.ammo}/${gun.capacity} · 备弹 ${gun.id==='pistol'?'∞':countItem('shells')}${gun.reloadLeft>0?' · 换弹 '+gun.reloadLeft.toFixed(1)+'s':''}`;
- $('spl').innerHTML='';$('info').textContent=MODE==='camp'?'幸存者营地':`郊区 · 击倒 ${P.kills}`;$('bag').textContent=`背包 ${P.items.filter(Boolean).length}/16 · 安全箱 ${P.safe.filter(Boolean).length}/2（P）`;
+ drawAmmoIcons();$('info').textContent=MODE==='camp'?'幸存者营地':`郊区 · 击倒 ${P.kills}`;$('bag').textContent=`背包 ${P.items.filter(Boolean).length}/16 · 安全箱 ${P.safe.filter(Boolean).length}/2（P）`;
  launchBtn.style.display=MODE==='camp'&&running&&!bagOpen?'':'none';$('time').style.display=MODE==='camp'?'none':'';const left=Math.max(0,S.T-S.t);$('time').textContent=S.rage?'尸群狂躁':`${left/60|0}:${String(left%60|0).padStart(2,'0')}`;
  const chest=MODE==='wild'?nearChest():null,station=nearStation();$('hint').style.display=running&&!bagOpen&&(chest||station)?'block':'none';$('hint').textContent=chest?'按住 F：'+LOOT[chest.kind].name:station?'按 F：'+station.n:'';
  const progress=Math.max(P.ex/6,chest?chest.p/1.2:0);$('bar').style.display=progress>0?'block':'none';$('bar').firstChild.style.width=Math.min(1,progress)*100+'%';$('bPt').textContent='急救 '+countItem('medkit');
@@ -1227,7 +1281,7 @@ let mapLarge=false;const mapCanvas=document.createElement('canvas');mapCanvas.id
 function toggleMap(){mapLarge=!mapLarge;mapCanvas.style.width=mapLarge?'min(80vw,78vh)':'160px';mapCanvas.style.height=mapCanvas.style.width;mapCanvas.style.left=mapLarge?'50%':'';mapCanvas.style.top=mapLarge?'50%':'96px';mapCanvas.style.transform=mapLarge?'translate(-50%,-50%)':'';}
 mapCanvas.onclick=toggleMap;
 function drawRunMap(){mapCanvas.style.display=MODE==='wild'?'block':'none';if(MODE!=='wild'||!RUN.fog)return;const g=mapCanvas.getContext('2d'),k=240/MW;g.fillStyle='#101512';g.fillRect(0,0,240,240);const cols=['#3c563a','#7a654c','#325d73','#72736a','#304c36'];for(let z=0;z<MH;z++)for(let x=0;x<MW;x++)if(RUN.fog[z*MW+x]){g.fillStyle=MAP.roadMask[z*MW+x]===2?'#494a4b':cols[tile[z*MW+x]];g.fillRect(x*k,z*k,k,k);}const mark=(x,z,c,n=3)=>{g.fillStyle=c;g.fillRect(x*k-n,z*k-n,n*2,n*2);};for(const h of MAP.buildings)if(RUN.fog[(h.z|0)*MW+(h.x|0)])mark(h.x,h.z,'#b6a080',5);for(const c of CH)if(!c.open&&RUN.fog[(c.z|0)*MW+(c.x|0)])mark(c.x,c.z,LOOT[c.kind].color,2);mark(EX.x,EX.z,'#70ddff',4);if(S.rage)for(const z of Z)if(z.hp>0)mark(z.x,z.z,'#cc6158',1);mark(P.x,P.z,'#fff6d5',3);}
-function showCatalog(){toggleBag(false);inventoryPanel.classList.remove('hide');bagOpen=true;inventoryPanel.innerHTML='<h2>丧尸图鉴</h2><div id="catalog"><div><img src="art/zombie/slow_face.png"><p>普通慢尸<br>行动缓慢，生命较高。<br>抬手后抓咬，保持距离。</p></div><div><img src="art/zombie/fast_face.png"><p>冲刺快尸<br>发现你后停顿 0.4 秒，<br>然后直线冲刺 1 秒。</p></div></div><button id="catalogClose">关闭（Esc）</button>';$('catalogClose').onclick=()=>toggleBag(false);}
+function showCatalog(){toggleBag(false);inventoryPanel.classList.remove('hide');bagOpen=true;inventoryPanel.innerHTML='<h2>丧尸图鉴</h2><div id="catalog"><div><img crossorigin="anonymous" src="art/zombie/slow_face.png"><p>普通慢尸<br>行动缓慢，生命较高。<br>抬手后抓咬，保持距离。</p></div><div><img crossorigin="anonymous" src="art/zombie/fast_face.png"><p>冲刺快尸<br>发现你后停顿 0.4 秒，<br>然后直线冲刺 1 秒。</p></div></div><button id="catalogClose">关闭（Esc）</button>';$('catalogClose').onclick=()=>toggleBag(false);}
 addEventListener('keydown',e=>{if(/INPUT|TEXTAREA/.test(e.target?.tagName)||e.repeat)return;if(e.code==='KeyM'&&MODE==='wild')toggleMap();if(e.code==='KeyJ'&&running)showCatalog();});
 
 /* ===== [调试] 仅 ?debug；常驻帧率，300 只同屏入口 ===== */
