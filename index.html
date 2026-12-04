@@ -241,7 +241,7 @@ async function loadSuburbArt(){const manifest=await getJSON('art/suburb/manifest
  })));}
 function chooseSuburbTree(){let r=Math.random();for(const [name,p] of TREE_MIX){r-=p;if(r<=0)return name;}return 'camphor';}
 function suburbSprite(name,x,z,width,{group='scene',y=0,occ=false,anchor=.5,depthWrite=true}={}){const f=SUB[group][name],s=new THREE.Sprite(new THREE.SpriteMaterial({map:f.t,transparent:true,alphaTest:.1,depthWrite}));s.center.set(anchor,0);s.scale.set(width,width*f.h/f.w,1);s.position.set(x,y,z);world.add(s);if(occ)OCC.push({s,x,z,w:width,h:s.scale.y,o:1});return s;}
-function plantDecor(x,z){const name=PICK(['bamboo','bamboo_cut','banana','grass_tall','grass_tail','grass_weed','vine_bush1','vine_bush2','stump','leaves']),height={bamboo:5.4,bamboo_cut:.7,banana:3.9,grass_tall:1.2,grass_tail:1.1,grass_weed:.9,vine_bush1:1.65,vine_bush2:1.7,stump:.9,leaves:.35}[name],f=SUB.trees[name];return suburbSprite(name,x,z,height*f.w/f.h,{group:'trees',occ:height>1.5,anchor:f.ax/f.w});}
+function plantDecor(x,z){const name=PICK(['bamboo','bamboo_cut','banana','grass_tall','grass_tail','grass_weed','vine_bush1','vine_bush2','stump','leaves']),height={bamboo:3.6,bamboo_cut:.7,banana:2.8,grass_tall:1.2,grass_tail:1.1,grass_weed:.9,vine_bush1:1.65,vine_bush2:1.7,stump:.9,leaves:.35}[name],f=SUB.trees[name];return suburbSprite(name,x,z,height*f.w/f.h,{group:'trees',occ:height>1.5,anchor:f.ax/f.w});}
 function resetSuburbEffects(){for(const q of [...ART_EFFECTS,...CASINGS,...BLOOD_POOLS]){scene.remove(q.s);q.s.material.dispose();if(q.s.isMesh)q.s.geometry.dispose();}ART_EFFECTS.length=CASINGS.length=BLOOD_POOLS.length=0;ROAD_LAMPS.length=0;EXIT_FLARE=null;}
 function spriteEffect(kind,x,z,size=1,duration=.27){const frames=[0,1,2].map(i=>SUB.items[kind+i]);const unit=size/Math.max(...frames.map(f=>f.w));const s=new THREE.Sprite(new THREE.SpriteMaterial({map:frames[0].t,transparent:true,alphaTest:.1,depthWrite:false}));s.position.set(x,kind==='dust'?.1:1,z);s.center.set(.5,kind==='dust'?0:.5);scene.add(s);ART_EFFECTS.push({s,frames,unit,t:0,duration});}
 function bloodPool(x,z){const f=SUB.items['pool'+RI(0,2)],width=R(.9,1.6),s=new THREE.Mesh(new THREE.PlaneGeometry(width,width*f.h/f.w),new THREE.MeshBasicMaterial({map:f.t,transparent:true,alphaTest:.1,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1}));s.rotation.x=-Math.PI/2;s.rotation.z=R(0,Math.PI*2);s.position.set(x,.035,z);scene.add(s);BLOOD_POOLS.push({s,t:0});if(BLOOD_POOLS.length>80){const old=BLOOD_POOLS.shift();scene.remove(old.s);old.s.geometry.dispose();old.s.material.dispose();}}
@@ -291,7 +291,7 @@ function planWild(set,trees,rocks){
  const main=[],branch=[];for(let x=2;x<MW-2;x++){road(x+.5,40.5);main.push([x+.5,40.5]);}for(let z=3;z<=40;z++){road(40.5,z+.5);branch.push([40.5,z+.5]);}MAP.roads.push(main,branch);
  for(const [i,x,z] of [[0,22.5,30.5],[1,57.5,30.5],[2,23.5,51.5],[3,57.5,51.5]]){
   const h={kind:'house',x,z,rot:0,r:7,campId:camps.length,enterable:i<2,roof:null};MAP.buildings.push(h);MAP.sites.push(h);camps.push([x-.5,z-.5]);reserve(x,z,14,13);
-  for(const [dx,dz,w,d] of [[0,-2.5,6.8,.7],[-3.4,0,.7,5],[3.4,0,.7,5],[-2.3,2.5,2.2,.7],[2.3,2.5,2.2,.7]]){
+  if(!NO_HOUSES)for(const [dx,dz,w,d] of [[0,-2.5,6.8,.7],[-3.4,0,.7,5],[3.4,0,.7,5],[-2.3,2.5,2.2,.7],[2.3,2.5,2.2,.7]]){
    const cells=mapBlock(x+dx,z+dz,w,d);MAP.walls.push({x:x+dx,z:z+dz,w,d,cells,hp:5,broken:false,s:null,house:h});
   }
   if(!h.enterable)mapBlock(x,z,6,4.5);
@@ -305,9 +305,10 @@ function planWild(set,trees,rocks){
  for(const [x,z,w,d] of [[18,32,5,1],[62,32,5,1],[17,52,1,5],[62,52,1,5],[34,38,2,1]])MAP.walls.push({x,z,w,d,cells:mapBlock(x,z,w,d),hp:3,broken:false,s:null,fence:true});
  for(const p of [MAP.spawn,...MAP.exits])reserve(...p,7,7);
  MAP.hard=solid.slice();
- for(let z=2;z<MH-2;z++)for(let x=2;x<MW-2;x++){const n=z*MW+x;if(MAP.reserved[n]||solid[n])continue;const type=MAP.regions[MAP.zone[n]].type;if(Math.random()<(type==='forest'?.055:.018)){trees.push([x,z,Math.random()<.5]);solid[n]=1;}else if(Math.random()<.008){rocks.push([x,z,R(.6,1.1)]);solid[n]=1;}}
+ for(let z=2;z<MH-2;z++)for(let x=2;x<MW-2;x++){const n=z*MW+x;if(MAP.reserved[n]||solid[n])continue;const type=MAP.regions[MAP.zone[n]].type;const nearRoad=Math.abs(z-40.5)<7.5||(Math.abs(x-40.5)<7.5&&z<44);if(!nearRoad&&Math.random()<(type==='forest'?.03:.009)){trees.push([x,z,Math.random()<.5]);solid[n]=1;}else if(Math.random()<.008){rocks.push([x,z,R(.6,1.1)]);solid[n]=1;}}
  [EX.x,EX.z]=MAP.exits[0];
 }
+const NO_HOUSES=true;   /* 12/05 先不要房子（2D 贴片房子效果不好，以后考虑 3D 方块房子） */
 function suburbBox(x,y,z,w,h,d,color){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),LAM({color}));m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;world.add(m);return m;}
 function renderSites(){
  const g=groundCtx,k=GT;g.fillStyle='#77644d';g.fillRect(2*k,36.5*k,76*k,8*k);g.fillRect(36.5*k,3*k,8*k,37.5*k);
@@ -315,7 +316,7 @@ function renderSites(){
  g.fillStyle='#aaa261';for(let x=3;x<78;x+=4)g.fillRect(x*k,40.35*k,2*k,.2*k);for(let z=4;z<38;z+=4)g.fillRect(40.35*k,z*k,.2*k,2*k);groundTex.needsUpdate=true;
  // House collision segments remain; the facade and rooftop use the same sprite scale.
  for(const w of MAP.walls){if(w.house)continue;w.s=suburbSprite('wall',w.x,w.z,Math.max(2,w.w));}
- for(const [i,h] of MAP.buildings.entries()){
+ for(const [i,h] of MAP.buildings.entries()){if(NO_HOUSES)break;
   const name=['house','house_broken','shop','house'][i],f=SUB.scene[name],width=6.8,u=width/f.w;
   h.art=name;h.width=width;const floor=new THREE.Mesh(new THREE.PlaneGeometry(6,4.5),LAM({map:imgTex('wood',true),color:'#9e8c76'}));floor.rotation.x=-Math.PI/2;floor.position.set(h.x,.045,h.z);world.add(floor);
   for(const q of h.furniture||[])suburbBox(q.x,.5,q.z,q.w,1,q.d,'#72543b');
@@ -372,7 +373,7 @@ function buildWorld(){
   // 整棵树贴片（树干+树冠一张图），原 3D 几何体只投影子
   const treeSpr=(n,X,Z,h,tint)=>{const fr=PROP[n][0],w=h*fr.w/fr.h;const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:fr.t,alphaTest:.1,transparent:true,color:tint}));sp.center.set(.5,0);sp.scale.set(w,h,1);sp.position.set(X,0,Z);world.add(sp);if(h>1.5||MODE==='camp')OCC.push({s:sp,x:X,z:Z,w,h,o:1,soft:MODE==='camp'&&h<1.5});return sp;};
   for(const [x,y,pine] of trees){const X=x+.5,Z=y+.5,tn=PICK(['#b8c4d0','#a8b8c8','#c0ccd4']);
-    if(MODE==='wild'){const species=chooseSuburbTree(),f=SUB.trees[species+'_ok'],h=species==='osman'?R(4.1,4.6):R(7,8.75),sp=treeSpr(species+'_ok',X,Z,h,'#ffffff');sp.center.set(f.ax/f.w,0);WILD_TREES.push({x:X,z:Z,s:sp,species,h,k:h/f.h,state:'ok',hits:0,angle:0,t:1,tint:'#ffffff',casts:new Set(),suburb:true});continue;}
+    if(MODE==='wild'){const species=chooseSuburbTree(),f=SUB.trees[species+'_ok'],h=species==='osman'?R(3,3.4):R(4.6,5.4),sp=treeSpr(species+'_ok',X,Z,h,'#ffffff');sp.center.set(f.ax/f.w,0);WILD_TREES.push({x:X,z:Z,s:sp,species,h,k:h/f.h,state:'ok',hits:0,angle:0,t:1,tint:'#ffffff',casts:new Set(),suburb:true});continue;}
     if(PROP){let n,h;if(pine){n=Math.random()<.6?'pine_t':'pine_s';h=n==='pine_t'?R(4.6,5.6):R(3.4,4);}else{const r=Math.random();n=r<.08?'tree_autumn':r<.45?'tree_l':r<.8?'tree_m':'tree_s';h={tree_l:R(4.4,5.2),tree_m:R(3.6,4.2),tree_s:R(2.4,2.9),tree_autumn:R(4,4.6)}[n];}
       const species={tree_l:'oak',tree_m:'oak',tree_autumn:'autumn',pine_t:'pine',pine_s:'spruce'}[n];if(MODE==='wild'&&species){const sp=treeSpr(species+'_ok',X,Z,h,tn);WILD_TREES.push({x:X,z:Z,s:sp,species,h,k:h/PROP[species+'_ok'][0].h,state:'ok',hits:0,angle:0,t:1,tint:tn,casts:new Set()});}else{treeSpr(n,X,Z,h,tn);caster(new THREE.CylinderGeometry(.15,.2,h*.35,5),X,h*.17,Z);caster(pine?new THREE.ConeGeometry(h*.25,h*.7,7):new THREE.IcosahedronGeometry(h*.24,0),X,pine?h*.55:h*.62,Z);}continue;}
     if(pine){const t=new THREE.Mesh(new THREE.CylinderGeometry(.12,.16,.8,5),trunkM);t.position.set(X,.4,Z);t.castShadow=true;world.add(t);const hh=R(2.4,3.6);for(let k=0;k<3;k++){const c=new THREE.Mesh(new THREE.ConeGeometry(1.15-k*.3,hh*.45,7),shM);c.position.set(X,.8+k*hh*.24+hh*.2,Z);c.castShadow=true;world.add(c);}leafSpr('leaf_pine',X,.5,Z,hh*.95,tn);continue;}
@@ -1254,7 +1255,7 @@ function update(dt){S.t+=dt;P.anT+=dt;if((S.msgT-=dt)<=0)$('msg').style.opacity=
 }
 let GHOST=null;
 function occlude(dt){let hid=false;for(const o of OCC){const behind=o.soft?Math.abs(o.x-P.x)<o.w*.5&&Math.abs(o.z-P.z)<Math.max(.4,o.h*.65):o.z>P.z&&o.z-P.z<o.h*.55+.5&&Math.abs(o.x-P.x)<o.w*.42;const target=behind?.35:1;o.o+=(target-o.o)*Math.min(1,dt*10);o.s.material.opacity=o.o;if(behind&&!o.soft)hid=true;}
- if(MODE==='wild')for(const h of MAP.buildings){const inside=h.enterable&&Math.abs(P.x-h.x)<3.3&&Math.abs(P.z-h.z)<2.6;h.roof.material.opacity+=((inside?.08:1)-h.roof.material.opacity)*Math.min(1,dt*10);h.facade.material.opacity+=((inside?.25:1)-h.facade.material.opacity)*Math.min(1,dt*10);}
+ if(MODE==='wild'&&!NO_HOUSES)for(const h of MAP.buildings){const inside=h.enterable&&Math.abs(P.x-h.x)<3.3&&Math.abs(P.z-h.z)<2.6;h.roof.material.opacity+=((inside?.08:1)-h.roof.material.opacity)*Math.min(1,dt*10);h.facade.material.opacity+=((inside?.25:1)-h.facade.material.opacity)*Math.min(1,dt*10);}
  if(!GHOST){GHOST=new THREE.Sprite(new THREE.SpriteMaterial({transparent:true,depthTest:false,depthWrite:false,color:'#b5c7c1',opacity:.4}));GHOST.renderOrder=999;scene.add(GHOST);}GHOST.visible=hid&&P.hp>0;if(GHOST.visible){GHOST.material.map=P.a.s.material.map;GHOST.center.copy(P.a.s.center);GHOST.scale.copy(P.a.s.scale);GHOST.position.copy(P.a.s.position);}
 }
 const camOff=new THREE.Vector3(0,30,15),look=new THREE.Vector3();
